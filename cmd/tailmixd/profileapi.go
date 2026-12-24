@@ -13,6 +13,7 @@ import (
 	"github.com/maisem/tailmix/operator"
 	tailmixprofile "github.com/maisem/tailmix/profile"
 	"github.com/maisem/tailmix/profilesocket"
+	"tailscale.com/ipn/ipnlocal"
 )
 
 type profileAPIServer struct {
@@ -54,15 +55,19 @@ func (g *profileAPIGroup) Start(rp runtimeProfile) error {
 	if err != nil {
 		return fmt.Errorf("profile %q LocalBackend: %w", rp.State.ID, err)
 	}
-	path, err := profilesocket.Path(g.dir, rp.State.ID)
+	return g.serve(rp.State.ID, backend)
+}
+
+func (g *profileAPIGroup) serve(profileID string, backend *ipnlocal.LocalBackend) error {
+	path, err := profilesocket.Path(g.dir, profileID)
 	if err != nil {
 		return err
 	}
 	listener, err := profilesocket.Listen(path)
 	if err != nil {
-		return fmt.Errorf("listen on profile %q LocalAPI socket %s: %w", rp.State.ID, path, err)
+		return fmt.Errorf("listen on profile %q LocalAPI socket %s: %w", profileID, path, err)
 	}
-	logf := prefixedLogf(g.stderr, rp.State.ID+"-api")
+	logf := prefixedLogf(g.stderr, profileID+"-api")
 	server := newProfileLocalAPIServer(logf, backend)
 	serverCtx, cancel := context.WithCancel(g.ctx)
 	split := splitOperators(listener, g.operators, backend, logf)
@@ -71,17 +76,17 @@ func (g *profileAPIGroup) Start(rp runtimeProfile) error {
 	done := make(chan error, 1)
 
 	g.mu.Lock()
-	if _, exists := g.servers[rp.State.ID]; exists {
+	if _, exists := g.servers[profileID]; exists {
 		g.mu.Unlock()
 		cancel()
 		_ = closer.Close()
-		return fmt.Errorf("profile %q LocalAPI is already running", rp.State.ID)
+		return fmt.Errorf("profile %q LocalAPI is already running", profileID)
 	}
-	g.servers[rp.State.ID] = profileAPIServer{cancel: cancel, done: done, path: path, close: closer}
+	g.servers[profileID] = profileAPIServer{cancel: cancel, done: done, path: path, close: closer}
 	g.mu.Unlock()
 
-	fmt.Fprintf(g.stderr, "profile %s LocalAPI socket %s\n", rp.State.ID, path)
-	go func(profileID string) {
+	fmt.Fprintf(g.stderr, "profile %s LocalAPI socket %s\n", profileID, path)
+	go func() {
 		err := server.Run(serverCtx, others)
 		done <- err
 		if err != nil && serverCtx.Err() == nil {
@@ -90,7 +95,7 @@ func (g *profileAPIGroup) Start(rp runtimeProfile) error {
 			case <-g.ctx.Done():
 			}
 		}
-	}(rp.State.ID)
+	}()
 	return nil
 }
 

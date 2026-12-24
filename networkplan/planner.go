@@ -124,6 +124,7 @@ func (p *Planner) compare(statuses []tailmixprofile.Status) (delta statusChanges
 		}
 		if current.SelfNodeID != previous.SelfNodeID || current.SelfDNSName != previous.SelfDNSName ||
 			!slices.Equal(current.SearchDomains, previous.SearchDomains) ||
+			!slices.Equal(current.DNSRecords, previous.DNSRecords) ||
 			!slices.EqualFunc(current.DNSRoutes, previous.DNSRoutes, tailmixprofile.DNSRouteStatus.Equal) {
 			delta.dns = true
 		}
@@ -200,6 +201,7 @@ func (p *Planner) remember(plan Plan, statuses []tailmixprofile.Status) {
 		status.SelfIPs = append(old.SelfIPs[:0], status.SelfIPs...)
 		status.AvailableRoutes = append(old.AvailableRoutes[:0], status.AvailableRoutes...)
 		status.SearchDomains = append(old.SearchDomains[:0], status.SearchDomains...)
+		status.DNSRecords = append(old.DNSRecords[:0], status.DNSRecords...)
 		if slices.EqualFunc(old.DNSRoutes, status.DNSRoutes, tailmixprofile.DNSRouteStatus.Equal) {
 			status.DNSRoutes = old.DNSRoutes
 		} else {

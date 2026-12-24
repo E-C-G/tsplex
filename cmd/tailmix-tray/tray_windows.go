@@ -17,6 +17,7 @@ import (
 	"fyne.io/systray"
 	"github.com/maisem/tailmix/controlapi"
 	"github.com/maisem/tailmix/profilesocket"
+	"github.com/maisem/tailmix/relogin"
 	tailmixversion "github.com/maisem/tailmix/version"
 	"tailscale.com/client/local"
 	"tailscale.com/ipn"
@@ -42,6 +43,7 @@ type tray struct {
 	peers      map[string][]peerItem
 	signature  string
 	iconKey    string
+	keyExpiry  keyExpiryNotifier
 	menuCancel context.CancelFunc
 	refreshCh  chan struct{}
 }
@@ -88,7 +90,8 @@ func (t *tray) refresh() {
 	ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
 	defer cancel()
 	status, err := t.client.Status(ctx)
-	model := buildModel(status, err)
+	now := time.Now()
+	model := buildModel(status, err, now)
 	peers := map[string][]peerItem{}
 	for _, p := range model.Profiles {
 		if p.Running && p.LocalAPI != "" {
@@ -107,6 +110,11 @@ func (t *tray) refresh() {
 		}
 	}
 	systray.SetTooltip(model.Tooltip)
+	if text := t.keyExpiry.next(model, now); text != "" {
+		if err := notify("A network needs a new login", text); err != nil {
+			log.Printf("notification failed: %v", err)
+		}
+	}
 	sig := model.signature() + peersSignature(peers)
 	if sig == t.signature {
 		return
@@ -229,6 +237,17 @@ func (t *tray) addProfileMenu(ctx context.Context, p profileModel, peers []peerI
 	if p.Enabled && (p.NeedsLogin || p.State == "starting") {
 		t.onClick(ctx, menu.AddSubMenuItem("Log in…", "Open the tailnet login page"), func(ctx context.Context) error {
 			return t.login(ctx, p)
+		})
+	}
+	if p.Running && p.LocalAPI != "" && !p.KeyExpiry.IsZero() {
+		socket := p.LocalAPI
+		title := "Renew login…"
+		if p.KeyNotice != "" {
+			title += " (" + p.KeyNotice + ")"
+		}
+		tooltip := "The key expires on " + p.KeyExpiry.Local().Format("2006-01-02 15:04")
+		t.onClick(ctx, menu.AddSubMenuItem(title, tooltip), func(ctx context.Context) error {
+			return relogin.Start(ctx, localClient(socket), openURL)
 		})
 	}
 	if p.SelfIP.IsValid() {
@@ -457,7 +476,7 @@ func (t *tray) addTailnet(ctx context.Context) error {
 			case profile.RuntimeState == "running":
 				return nil
 			case profile.LocalAPISocket != "" && profile.RuntimeState == "needs-login":
-				return t.login(ctx, profileModelFor(profile))
+				return t.login(ctx, profileModelFor(profile, time.Now()))
 			}
 		}
 		select {

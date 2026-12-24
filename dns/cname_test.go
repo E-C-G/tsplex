@@ -100,7 +100,7 @@ func TestForwarderAnswersCNAMEsToMagicDNSNamesWithEffectiveIPs(t *testing.T) {
 		"gone.corp.example.": func(id uint16, typ dnsmessage.Type) []byte {
 			return upstreamAnswer(t, id, "gone.corp.example.", typ, []string{"removed.home.ts.net."}, canonical4)
 		},
-		// Addresses carry no tailnet identity, so they are left alone.
+		// Not the address of a node this network has, so it is left alone.
 		"literal.corp.example.": func(id uint16, typ dnsmessage.Type) []byte {
 			return upstreamAnswer(t, id, "literal.corp.example.", typ, nil, canonical4)
 		},
@@ -140,6 +140,74 @@ func TestForwarderAnswersCNAMEsToMagicDNSNamesWithEffectiveIPs(t *testing.T) {
 		rewritten := tc.name != "literal.corp.example." && tc.name != "cdn.corp.example."
 		if rewritten && reply.AuthenticData {
 			t.Errorf("%s %v: tsplex's records are marked DNSSEC-validated", tc.name, tc.typ)
+		}
+	}
+}
+
+func TestForwarderAnswersNodeAddressesWithEffectiveIPs(t *testing.T) {
+	node4, node6 := netip.MustParseAddr("100.64.0.5"), netip.MustParseAddr("fd7a:115c:a1e0::5")
+	effective4, effective6 := netip.MustParseAddr("100.126.0.9"), netip.MustParseAddr("fd74:7370:6c78::9")
+	otherNode, public := netip.MustParseAddr("100.64.0.6"), netip.MustParseAddr("192.0.2.7")
+	answers := map[string]struct {
+		cnames []string
+		addrs  []netip.Addr
+	}{
+		"wiki.corp.example.":  {addrs: []netip.Addr{node4}},
+		"mixed.corp.example.": {addrs: []netip.Addr{node4, public}},
+		"alias.corp.example.": {cnames: []string{"wiki.corp.example."}, addrs: []netip.Addr{node4}},
+		"wiki6.corp.example.": {addrs: []netip.Addr{node6}},
+		"other.corp.example.": {addrs: []netip.Addr{otherNode}},
+		"site.corp.example.":  {addrs: []netip.Addr{public}},
+	}
+	var forwarders Forwarders
+	defer forwarders.Close()
+	engine := func() ProfileDialer {
+		return &struct {
+			networkDialer
+			functionQueryer
+		}{functionQueryer: func(name string, typ dnsmessage.Type) ([]byte, error) {
+			return upstreamAnswer(t, 0, name, typ, answers[name].cnames, answers[name].addrs...), nil
+		}}
+	}
+	engines := map[string]ProfileDialer{"home": engine(), "work": engine()}
+	cfg := LiveConfig{
+		Routes: []Route{
+			{Suffix: "corp.example", ProfileID: "home", ProfileDNS: true},
+			{Suffix: "work.example", ProfileID: "work", ProfileDNS: true},
+		},
+		// Both networks have a node with the same address.
+		Devices: map[string]map[netip.Addr]netip.Addr{
+			"home": {node4: effective4, node6: effective6},
+			"work": {node4: netip.MustParseAddr("100.126.0.77")},
+		},
+	}
+	if err := forwarders.Configure(t.Context(), cfg, func(id string) ProfileDialer { return engines[id] }, func(LiveConfig) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	var home, work *Forwarder
+	for key, f := range forwarders.current {
+		if key.profile == engines["home"] {
+			home = f
+		} else {
+			work = f
+		}
+	}
+	for _, tc := range []struct {
+		f    *Forwarder
+		name string
+		typ  dnsmessage.Type
+		want []netip.Addr
+	}{
+		{home, "wiki.corp.example.", dnsmessage.TypeA, []netip.Addr{effective4}},
+		{home, "mixed.corp.example.", dnsmessage.TypeA, []netip.Addr{effective4, public}},
+		{home, "alias.corp.example.", dnsmessage.TypeA, []netip.Addr{effective4}},
+		{home, "wiki6.corp.example.", dnsmessage.TypeAAAA, []netip.Addr{effective6}},
+		{home, "other.corp.example.", dnsmessage.TypeA, []netip.Addr{otherNode}},
+		{home, "site.corp.example.", dnsmessage.TypeA, []netip.Addr{public}},
+		{work, "wiki.corp.example.", dnsmessage.TypeA, []netip.Addr{netip.MustParseAddr("100.126.0.77")}},
+	} {
+		if got, _ := resolvedAddrs(t, tc.f, tc.name, tc.typ); !slices.Equal(got, tc.want) {
+			t.Errorf("%s %v resolved to %v, want %v", tc.name, tc.typ, got, tc.want)
 		}
 	}
 }

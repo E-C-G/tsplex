@@ -14,6 +14,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/maisem/tailmix/engineproc"
 	"github.com/maisem/tailmix/networkplan"
 	tailmixprofile "github.com/maisem/tailmix/profile"
 	"github.com/maisem/tailmix/profilesocket"
@@ -56,6 +57,13 @@ type runtimeProfile struct {
 func main() {
 	if handled, err := runChildProcess(os.Args[1:]); handled {
 		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == engineproc.CommandArg {
+		if err := engineproc.Main(serveEngineLocalAPI); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -173,20 +181,26 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if *autoUpdate && *updateRoot != "" {
 		updater = tailmixupdate.Client{Root: *updateRoot}
 	}
+	executable, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("find the tsplexd program: %w", err)
+	}
 	supervisor := newSupervisor(store, st, runtimeProfiles, daemonConfig{
-		Mode:         *mode,
-		TUNName:      *tunName,
-		SocketDir:    *socketDir,
-		SOCKSAddr:    *socksAddr,
-		Verbose:      *verbose,
-		LogUpload:    *logUpload,
-		LogUploadURL: *logUploadURL,
-		Stderr:       stderr,
-		Updater:      updater,
-		Version:      tailmixversion.GetMeta().Short,
-		UpdateRoot:   *updateRoot,
-		UpdateDelay:  defaultUpdateDelay,
-		Interfaces:   conflictInterfaces(),
+		Mode:          *mode,
+		TUNName:       *tunName,
+		SocketDir:     *socketDir,
+		SOCKSAddr:     *socksAddr,
+		Verbose:       *verbose,
+		LogUpload:     *logUpload,
+		LogUploadURL:  *logUploadURL,
+		Stderr:        stderr,
+		Updater:       updater,
+		Version:       tailmixversion.GetMeta().Short,
+		UpdateRoot:    *updateRoot,
+		UpdateDelay:   defaultUpdateDelay,
+		Interfaces:    conflictInterfaces(),
+		EngineCommand: []string{executable, engineproc.CommandArg},
+		WatchNetwork:  watchHostNetwork,
 	})
 	err = supervisor.Run(ctx)
 	var restart *updateRestart

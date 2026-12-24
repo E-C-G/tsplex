@@ -839,3 +839,61 @@ func TestExitNodeCannotForgeLocalAddresses(t *testing.T) {
 		}
 	}
 }
+
+func TestDNSConfigServesAdministratorRecords(t *testing.T) {
+	node := netip.MustParseAddr("100.64.0.20")
+	lan := netip.MustParseAddr("192.0.2.8")
+	status := func(id, suffix string) tailmixprofile.Status {
+		return tailmixprofile.Status{
+			ProfileID: id, BackendState: "Running", MagicDNSSuffix: suffix,
+			SelfNodeID: id + "-self", SelfDNSName: "pc." + suffix,
+			SelfIPs: []netip.Addr{netip.MustParseAddr("100.64.0.10")},
+			Peers: []tailmixprofile.PeerStatus{{
+				NodeID: id + "-db", DNSName: "db." + suffix, TailscaleIPs: []netip.Addr{node},
+			}},
+		}
+	}
+	home, work := status("home", "home.example"), status("work", "work.example")
+	home.DNSRecords = []tailmixprofile.DNSRecordStatus{
+		{Name: "wiki.home.example", Addr: node},
+		{Name: "pc-alias.home.example", Addr: netip.MustParseAddr("100.64.0.10")},
+		{Name: "printer.home.example", Addr: lan},
+		{Name: "lost.home.example", Addr: netip.MustParseAddr("100.64.0.99")},
+		{Name: "wiki.work.example", Addr: node},
+		{Name: "bank.example", Addr: node},
+		{Name: "accepted.example", Addr: node},
+	}
+	home.DNSRoutes = []tailmixprofile.DNSRouteStatus{
+		{Domain: "bank.example", Source: "extra-record"},
+		{Domain: "accepted.example", Source: "extra-record"},
+	}
+	plan, err := build(state.State{
+		SyntheticPool: "100.126.0.0/24", SyntheticPoolV6: "fd74:7370:6c78::/120",
+		Profiles:         []state.Profile{{ID: "home", Name: "home"}, {ID: "work", Name: "work"}},
+		DNSRouteBindings: []state.DNSRouteBinding{{Domain: "accepted.example", ProfileID: "home"}},
+	}, []tailmixprofile.Status{home, work})
+	if err != nil {
+		t.Fatal(err)
+	}
+	effective := plan.DNSConfig.Devices["home"][node]
+	if !effective.IsValid() || effective == node || effective == plan.DNSConfig.Devices["work"][node] {
+		t.Fatalf("devices = %v", plan.DNSConfig.Devices)
+	}
+	records := plan.DNSConfig.Records
+	for name, addr := range map[string]netip.Addr{
+		"wiki.home.example": effective, "pc-alias.home.example": plan.State.NATIP,
+		"printer.home.example": lan, "accepted.example": effective,
+	} {
+		if !hasDNSRecord(records, name, addr) {
+			t.Errorf("%s is not served as %v: %v", name, addr, records)
+		}
+	}
+	// A network cannot name addresses it does not have, nor speak for another
+	// network or for a domain the user did not accept.
+	for _, record := range records {
+		switch record.Name {
+		case "lost.home.example", "wiki.work.example", "bank.example":
+			t.Errorf("served %+v", record)
+		}
+	}
+}

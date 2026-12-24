@@ -613,3 +613,51 @@ func (t *multiQueueTestTUN) Queues() []tun.Queue {
 func (t *multiQueueTestTUN) WriteTo(_ int, bufs [][]byte, offset int) (int, error) {
 	return t.Write(bufs, offset)
 }
+
+// TestStuckOrClosedProfileDoesNotAffectOthers covers an engine that stops
+// reading its TUN, and one whose TUN closes under the mux because its process
+// exited.
+func TestStuckOrClosedProfileDoesNotAffectOthers(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	tun := NewChanTUNWithQueueSize("stuck", 1, 1)
+	packet := func() Packet { return tun.pool.copy([]byte{1}) }
+	if err := tun.injectOutboundPacketBounded(ctx, 0, packet()); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	for range 1000 {
+		p := packet()
+		if err := tun.injectOutboundPacketBounded(ctx, 0, p); !errors.Is(err, errTUNStalled) {
+			t.Fatalf("inject into a full queue: %v", err)
+		}
+		p.Release()
+	}
+	if d := time.Since(start); d > 50*stallTimeout {
+		t.Errorf("a stuck engine held up its sender for %v", d)
+	}
+	first := <-tun.outbound[0]
+	first.Release()
+	if err := tun.injectOutboundPacketBounded(ctx, 0, packet()); err != nil {
+		t.Errorf("inject once the engine reads again: %v", err)
+	}
+
+	host := NewChanTUN("host", 1)
+	mux := NewMux(host, nil, nil, nil)
+	done := make(chan error, 1)
+	go func() { done <- mux.Run(ctx, host) }()
+	if err := mux.AddProfile("stuck", tun); err != nil {
+		t.Fatal(err)
+	}
+	tun.Close()
+	select {
+	case err := <-done:
+		t.Fatalf("the mux stopped with one profile's TUN: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	mux.RemoveProfile("stuck")
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}

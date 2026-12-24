@@ -1278,3 +1278,31 @@ func TestProfilesInbound(t *testing.T) {
 		}
 	}
 }
+
+func TestProfilesRenew(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		profile controlapi.Profile
+		ok      bool
+	}{
+		{"running", controlapi.Profile{Name: "work", Enabled: true, RuntimeState: "running", LocalAPISocket: "work.sock"}, true},
+		{"disabled", controlapi.Profile{Name: "work", RuntimeState: "disabled", LocalAPISocket: "work.sock"}, false},
+		{"down", controlapi.Profile{Name: "work", Enabled: true, RuntimeState: "down", LocalAPISocket: "work.sock"}, false},
+		{"wireguard", controlapi.Profile{Name: "work", Kind: "wireguard", Enabled: true, RuntimeState: "running"}, false},
+	} {
+		var stdout, stderr bytes.Buffer
+		deps := testDependencies(&fakeManagementClient{profile: tc.profile}, &stdout, &stderr, nil)
+		renewed := ""
+		deps.renew = func(_ context.Context, socket string, show func(string) error) error {
+			renewed = socket
+			return show("https://login.example/a")
+		}
+		code := runWithDependencies(context.Background(), []string{"profiles", "renew", "work"}, deps)
+		if (code == 0) != tc.ok || (renewed == "work.sock") != tc.ok {
+			t.Errorf("%s: exit = %d, renewed %q, stderr = %q", tc.name, code, renewed, stderr.String())
+		}
+		if tc.ok && !strings.Contains(stdout.String(), "https://login.example/a") {
+			t.Errorf("%s: the login page is not shown:\n%s", tc.name, stdout.String())
+		}
+	}
+}

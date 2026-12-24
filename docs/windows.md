@@ -135,6 +135,21 @@ version can no longer read them. The service encrypts for its own account
 tailmix keeps its own copy in plaintext. After an import, delete it with
 tailmix's `uninstall.ps1 -Purge` once tsplex works.
 
+## Key expiry
+
+A Tailscale or Headscale network disconnects this computer when its node key
+expires, until you log in again. From 14 days before, tsplex says so in the
+tray, with a Windows notification at 14 days, 3 days, 1 day and at expiry, and in
+`tsplex status`. To renew the key, use **Renew login…** in the network's tray
+submenu, or run:
+
+```powershell
+tsplex profiles renew work
+```
+
+The computer keeps its name and address, and stays connected meanwhile.
+`tsplex profiles show work` tells when the key expires.
+
 ## Files and logs
 
 | What | Where |
@@ -194,6 +209,11 @@ unless the test process is elevated.
 - **DNS.** tsplex writes its own NRPT rules, records them under
   `HKLM\SOFTWARE\tsplex`, and sets DNS only on its own adapter. It honours
   group-policy NRPT like the official client.
+- **Processes.** One `tsplexd.exe` is the service; each Tailscale network adds
+  another one. If one of them stops, only its network is interrupted, and the
+  service starts it again within seconds.
+- **Network changes.** After a resume or a Wi-Fi switch, tsplex checks its
+  addresses, routes and DNS rules and restores what Windows dropped.
 - **Control.** The daemon and each tailnet's LocalAPI listen on named pipes
   owned by Administrators. Local users may connect but cannot add pipe
   instances, and tsplex clients refuse any pipe with another owner, so a

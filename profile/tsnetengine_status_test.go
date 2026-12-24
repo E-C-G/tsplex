@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"reflect"
 	"testing"
+	"time"
 
 	"tailscale.com/ipn"
 	"tailscale.com/ipn/ipnstate"
@@ -25,11 +26,12 @@ func TestTSNetStatusProjectsInProcessSnapshot(t *testing.T) {
 		ExitNodeOption: true, PrimaryRoutes: &primary,
 		Location: &tailcfg.Location{Country: "Canada", CountryCode: "CA"},
 	}
+	expiry := time.Date(2027, 3, 1, 8, 0, 0, 0, time.UTC)
 	st := &ipnstate.Status{
 		BackendState: "Running", AuthURL: "https://login.example.test/",
 		CurrentTailnet: &ipnstate.TailnetStatus{MagicDNSSuffix: "home.test"},
 		TailscaleIPs:   []netip.Addr{selfIP},
-		Self:           &ipnstate.PeerStatus{ID: "self", DNSName: "self.home.test."},
+		Self:           &ipnstate.PeerStatus{ID: "self", DNSName: "self.home.test.", KeyExpiry: &expiry},
 		Peer:           map[key.NodePublic]*ipnstate.PeerStatus{{}: peer},
 	}
 	resolver := &dnstype.Resolver{Addr: "192.0.2.53", BootstrapResolution: []netip.Addr{netip.MustParseAddr("192.0.2.54")}}
@@ -37,6 +39,13 @@ func TestTSNetStatusProjectsInProcessSnapshot(t *testing.T) {
 		Proxied: true, Routes: map[string][]*dnstype.Resolver{"home.test.": nil, "corp.test.": {resolver}},
 		Resolvers: []*dnstype.Resolver{{Addr: "192.0.2.55"}},
 		Domains:   []string{"corp.test.", "corp.test", "."},
+		ExtraRecords: []tailcfg.DNSRecord{
+			{Name: "wiki.home.test.", Value: "100.64.0.2"},
+			{Name: "Tool.other.test", Type: "AAAA", Value: "2001:db8::8"},
+			{Name: "tool.other.test", Type: "A", Value: "192.0.2.8"},
+			{Name: "note.home.test", Type: "TXT", Value: "hello"},
+			{Name: "bad.home.test", Value: "nonsense"},
+		},
 	}}
 	prefs := (&ipn.Prefs{ShieldsUp: true, RouteAll: true, ExitNodeID: "peer"}).View()
 	got := projectTSNetStatus(TSNetConfig{ProfileID: "home", Alias: "Home", MagicDNSSuffix: "old.test"}, st, prefs, nm)
@@ -51,7 +60,14 @@ func TestTSNetStatusProjectsInProcessSnapshot(t *testing.T) {
 			{Domain: ".", Source: "default", Resolvers: []*dnstype.Resolver{{Addr: "192.0.2.55"}}},
 			{Domain: "corp.test", Source: "split-dns", Resolvers: []*dnstype.Resolver{{Addr: "192.0.2.53", BootstrapResolution: []netip.Addr{netip.MustParseAddr("192.0.2.54")}}}},
 			{Domain: "home.test", Source: "magicdns"},
+			{Domain: "tool.other.test", Source: "extra-record"},
 		},
+		DNSRecords: []DNSRecordStatus{
+			{Name: "tool.other.test", Addr: netip.MustParseAddr("192.0.2.8")},
+			{Name: "tool.other.test", Addr: netip.MustParseAddr("2001:db8::8")},
+			{Name: "wiki.home.test", Addr: peerIP},
+		},
+		KeyExpiry:     expiry,
 		SearchDomains: []string{"corp.test"},
 	}
 	if !reflect.DeepEqual(got, want) {

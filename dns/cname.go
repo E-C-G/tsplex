@@ -22,10 +22,20 @@ const maxCNAMEChain = 8
 // Upstream resolvers fill in that name's canonical tailnet address, which
 // tailmix does not route. A name identifies the tailnet and node it belongs
 // to, so tailmix can answer it with the node's effective IP. A bare address
-// in an answer carries no such identity and is never rewritten.
+// only means something to the network that answered: devices holds that
+// network's nodes, and no other address is ever rewritten.
 type MagicDNSNames struct {
 	suffixes []dnsname.FQDN
 	hosts    map[dnsname.FQDN][]netip.Addr
+	devices  map[netip.Addr]netip.Addr // canonical to effective IP
+}
+
+// forNetwork returns m for the forwarders of a network whose nodes have these
+// canonical and effective IPs.
+func (m *MagicDNSNames) forNetwork(devices map[netip.Addr]netip.Addr) *MagicDNSNames {
+	scoped := *m
+	scoped.devices = devices
+	return &scoped
 }
 
 // NewMagicDNSNames indexes the MagicDNS domains and records of a DNS config.
@@ -65,10 +75,12 @@ func (m *MagicDNSNames) lookup(name string) ([]netip.Addr, bool) {
 	return nil, false
 }
 
-// finishCNAME rewrites an A or AAAA response whose CNAME chain ends at a
-// MagicDNS name. It keeps the chain and replaces everything after it with
-// the target's effective IPs. Other responses are returned unchanged.
-func (m *MagicDNSNames) finishCNAME(response []byte) ([]byte, error) {
+// rewrite replaces the canonical node addresses in an A or AAAA response with
+// effective IPs. When the response's CNAME chain ends at a MagicDNS name, it
+// keeps the chain and answers that name itself. Otherwise it replaces each
+// address that belongs to a node of the network that answered. Other responses
+// are returned unchanged.
+func (m *MagicDNSNames) rewrite(response []byte) ([]byte, error) {
 	if m == nil {
 		return response, nil
 	}
@@ -100,11 +112,11 @@ func (m *MagicDNSNames) finishCNAME(response []byte) ([]byte, error) {
 		target = msg.Answers[next].Body.(*dnsmessage.CNAMEResource).CNAME
 	}
 	if len(chain) == 0 {
-		return response, nil
+		return m.rewriteDevices(msg, response)
 	}
 	addrs, ok := m.lookup(target.String())
 	if !ok {
-		return response, nil
+		return m.rewriteDevices(msg, response)
 	}
 
 	answers := chain
@@ -136,6 +148,41 @@ func (m *MagicDNSNames) finishCNAME(response []byte) ([]byte, error) {
 		msg.RCode = dnsmessage.RCodeNameError
 	}
 	// Upstream DNSSEC validation does not cover tailmix's records.
+	msg.AuthenticData = false
+	msg.Authoritative = false
+	return msg.Pack()
+}
+
+// rewriteDevices replaces the addresses of this network's nodes in msg, which
+// is response unpacked.
+func (m *MagicDNSNames) rewriteDevices(msg dnsmessage.Message, response []byte) ([]byte, error) {
+	changed := false
+	for i, rr := range msg.Answers {
+		var canonical netip.Addr
+		switch body := rr.Body.(type) {
+		case *dnsmessage.AResource:
+			canonical = netip.AddrFrom4(body.A)
+		case *dnsmessage.AAAAResource:
+			canonical = netip.AddrFrom16(body.AAAA)
+		default:
+			continue
+		}
+		effective, ok := m.devices[canonical]
+		if !ok || effective.Is4() != canonical.Is4() {
+			continue
+		}
+		if effective.Is4() {
+			msg.Answers[i].Body = &dnsmessage.AResource{A: effective.As4()}
+		} else {
+			msg.Answers[i].Body = &dnsmessage.AAAAResource{AAAA: effective.As16()}
+		}
+		msg.Answers[i].Header.TTL = min(rr.Header.TTL, magicDNSTTL)
+		changed = true
+	}
+	if !changed {
+		return response, nil
+	}
+	// Upstream DNSSEC validation does not cover the replaced addresses.
 	msg.AuthenticData = false
 	msg.Authoritative = false
 	return msg.Pack()

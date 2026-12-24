@@ -38,6 +38,9 @@ type LiveConfig struct {
 	Records       []Record
 	Routes        []Route
 	SearchDomains []string
+	// Devices maps, for each profile ID, the canonical IPs of the network's
+	// nodes to their effective IPs.
+	Devices map[string]map[netip.Addr]netip.Addr
 }
 
 type ServiceConfig struct {

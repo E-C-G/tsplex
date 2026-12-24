@@ -298,7 +298,15 @@ forwarder tied to the chosen profile. Classic DNS and DNS-over-HTTPS connections
 therefore travel through that profile rather than the host's default network.
 When a forwarded A or AAAA answer is a CNAME chain ending at a MagicDNS name,
 the forwarder replaces the upstream's addresses for that name with tailmix's
-effective IPs, as for a direct MagicDNS query.
+effective IPs, as for a direct MagicDNS query. In other answers, it replaces an
+address only when it belongs to a node of the network that answered. The extra
+records that a network's administrator adds (`extra_records` in Headscale) are
+served with effective addresses too, within that network's MagicDNS suffix and
+the DNS routes the user accepted from it.
+
+A daemon-wide network monitor applies the host routes and DNS settings again two
+seconds after the last network change or resume, and retries with a growing
+delay while the system refuses them.
 
 On macOS, the Tailscale DNS manager installs native split-DNS resolver entries.
 When a root DNS route is active, it installs a synthetic System Configuration
@@ -398,6 +406,21 @@ host-network or aggregate mux failure still stops the daemon. Applying the OS,
 mapper, DNS, and disk state is ordered but not transactional across all four
 systems.
 
+### Engine processes
+
+Each Tailscale engine runs in its own `tsplexd be-engine` process, started by the
+daemon ([`engineproc`](../engineproc/engine.go)). A control server can make its
+client exit; that now stops one network instead of all of them. The daemon and
+the engine speak HTTP/2 over the process's standard input and output: requests,
+status updates, and one stream of packets. The engine serves its profile's
+LocalAPI socket itself. Raw WireGuard engines have no control server and stay in
+the daemon.
+
+When an engine process stops by itself, or misses three health checks 30 seconds
+apart, the daemon starts another one after 1 second, then 2, up to a minute. Its
+routes stay installed meanwhile and drop their packets, so nothing meant for that
+network leaves through another interface. An engine exits when the daemon does.
+
 ## Packet ownership
 
 Packet mapping is a hot-path operation. The mapper decodes and rewrites its
@@ -469,6 +492,8 @@ and does not install host routes or DNS configuration.
 | [`cmd/tailmix`](../cmd/tailmix/main.go) | Live management CLI and profile-scoped upstream Tailscale commands |
 | [`controlapi`](../controlapi/server.go) | Credential-checked daemon management API |
 | [`profile`](../profile/manager.go) | Engine abstraction, status, update watchers, tsnet adapter |
+| [`engineproc`](../engineproc/engine.go) | Runs a Tailscale engine in its own process |
+| [`relogin`](../relogin/relogin.go) | Renews a profile's login before its key expires |
 | [`profilesocket`](../profilesocket/path.go) | Stable daemon and per-profile LocalAPI socket paths |
 | [`routingpolicy`](../routingpolicy/policy.go) | IP/DNS bindings, accept-all imports, overrides, ambiguity handling |
 | [`tsnet`](../tsnet/tsnet.go) | Upstream-derived embedded node with LocalBackend access |

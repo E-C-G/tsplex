@@ -5,12 +5,13 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/maisem/tailmix/controlapi"
 )
 
 func TestBuildModelOffline(t *testing.T) {
-	m := buildModel(controlapi.Status{}, errors.New("dial: no such pipe"))
+	m := buildModel(controlapi.Status{}, errors.New("dial: no such pipe"), time.Now())
 	if m.Reachable || m.Icon != iconOffline {
 		t.Fatalf("model = %+v, want offline", m)
 	}
@@ -25,7 +26,7 @@ func TestBuildModelAllRunning(t *testing.T) {
 			{Name: "home", Enabled: true, RuntimeState: "running"},
 			{Name: "old", Removed: true, RuntimeState: "removed"},
 		},
-	}, nil)
+	}, nil, time.Now())
 	if m.Icon != iconUp || m.Headline != "Connected to 2 tailnets" {
 		t.Fatalf("icon=%v headline=%q", m.Icon, m.Headline)
 	}
@@ -48,7 +49,7 @@ func TestBuildModelNeedsLogin(t *testing.T) {
 			{Name: "home", Enabled: true, RuntimeState: "needs-login", AuthURL: "https://login.example/a/1"},
 			{Name: "lab", Enabled: false, RuntimeState: "disabled"},
 		},
-	}, nil)
+	}, nil, time.Now())
 	if m.Icon != iconStarting || m.Headline != "Connected to 1 of 2 tailnets" {
 		t.Fatalf("icon=%v headline=%q", m.Icon, m.Headline)
 	}
@@ -62,13 +63,13 @@ func TestBuildModelNeedsLogin(t *testing.T) {
 }
 
 func TestBuildModelDownAndError(t *testing.T) {
-	down := buildModel(controlapi.Status{State: "down"}, nil)
+	down := buildModel(controlapi.Status{State: "down"}, nil, time.Now())
 	if down.Icon != iconDown || down.Headline != "Disconnected" {
 		t.Fatalf("down model = %+v", down)
 	}
 	broken := buildModel(controlapi.Status{State: "up", Profiles: []controlapi.Profile{
 		{Name: "work", Enabled: true, RuntimeState: "error", LastError: "boom"},
-	}}, nil)
+	}}, nil, time.Now())
 	if broken.Icon != iconError {
 		t.Fatalf("icon = %v, want error", broken.Icon)
 	}
@@ -86,7 +87,7 @@ func TestBuildModelExitNodes(t *testing.T) {
 				{ProfileName: "home", NodeID: "n3", DNSName: "pi.home.ts.net.", Online: true},
 			},
 		},
-	}, nil)
+	}, nil, time.Now())
 	if m.Exit.Selected != "work / ams" {
 		t.Fatalf("selected = %q", m.Exit.Selected)
 	}
@@ -105,12 +106,12 @@ func TestBuildModelExitNodes(t *testing.T) {
 
 func TestSignatureTracksVisibleChanges(t *testing.T) {
 	base := controlapi.Status{State: "up", Profiles: []controlapi.Profile{{Name: "work", Enabled: true, RuntimeState: "starting"}}}
-	a := buildModel(base, nil).signature()
-	if b := buildModel(base, nil).signature(); a != b {
+	a := buildModel(base, nil, time.Now()).signature()
+	if b := buildModel(base, nil, time.Now()).signature(); a != b {
 		t.Fatal("identical status produced different signatures")
 	}
 	base.Profiles[0].RuntimeState = "running"
-	if c := buildModel(base, nil).signature(); c == a {
+	if c := buildModel(base, nil, time.Now()).signature(); c == a {
 		t.Fatal("state change did not change the signature")
 	}
 }

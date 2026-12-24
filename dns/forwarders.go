@@ -32,6 +32,7 @@ type Forwarders struct {
 func (f *Forwarders) Configure(ctx context.Context, cfg LiveConfig, lookup func(string) ProfileDialer, apply func(LiveConfig) error) error {
 	cfg.Routes = append([]Route(nil), cfg.Routes...)
 	names := NewMagicDNSNames(cfg.Domains, cfg.Records)
+	namesFor := make(map[forwarderKey]*MagicDNSNames)
 	next := make(map[forwarderKey]*Forwarder)
 	created := make(map[forwarderKey]*Forwarder)
 	closeCreated := func() error {
@@ -59,6 +60,9 @@ func (f *Forwarders) Configure(ctx context.Context, cfg LiveConfig, lookup func(
 		if blockedRoot {
 			key = forwarderKey{resolvers: "blocked-root"}
 		}
+		if namesFor[key] == nil {
+			namesFor[key] = names.forNetwork(cfg.Devices[route.ProfileID])
+		}
 		forwarder := next[key]
 		if forwarder == nil {
 			forwarder = f.current[key]
@@ -71,9 +75,9 @@ func (f *Forwarders) Configure(ctx context.Context, cfg LiveConfig, lookup func(
 				if !ok {
 					return errors.Join(errors.New("profile does not expose its effective DNS resolver"), closeCreated())
 				}
-				forwarder, err = StartProfileDNSForwarder(ctx, queryer, names)
+				forwarder, err = StartProfileDNSForwarder(ctx, queryer, namesFor[key])
 			} else {
-				forwarder, err = StartForwarder(ctx, active, route.Resolvers, names)
+				forwarder, err = StartForwarder(ctx, active, route.Resolvers, namesFor[key])
 			}
 			if err != nil {
 				return errors.Join(fmt.Errorf("start profile DNS forwarder: %w", err), closeCreated())
@@ -93,7 +97,7 @@ func (f *Forwarders) Configure(ctx context.Context, cfg LiveConfig, lookup func(
 	}
 	for key, forwarder := range next {
 		if key.resolvers != "blocked-root" {
-			forwarder.SetNames(names)
+			forwarder.SetNames(namesFor[key])
 		}
 	}
 	f.current = next

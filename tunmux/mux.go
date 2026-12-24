@@ -261,12 +261,14 @@ func (m *Mux) runHostQueue(ctx context.Context, queue int, q tun.Queue, mtu int)
 				packet.Release()
 				continue
 			}
-			if err := profileTun.injectOutboundPacketContext(ctx, queue, packet); err != nil {
+			// An engine that stopped reading, or whose TUN just closed, loses its
+			// own packets. The other profiles share this loop and must not wait
+			// for it or stop with it.
+			if err := profileTun.injectOutboundPacketBounded(ctx, queue, packet); err != nil {
 				packet.Release()
 				if ctx.Err() != nil {
 					return nil
 				}
-				return fmt.Errorf("inject outbound packet into profile %q: %w", route.ProfileID, err)
 			}
 		}
 		if readErr != nil && !errors.Is(readErr, tun.ErrTooManySegments) {
@@ -345,6 +347,8 @@ func (m *Mux) runLocalToHost(ctx context.Context) error {
 	}
 }
 
+// runProfileToHost forwards a profile's inbound packets until ctx is canceled
+// or the profile's TUN closes, which ends that profile alone.
 func (m *Mux) runProfileToHost(ctx context.Context, profileID string, profileTun *ChanTUN) error {
 	batchSize := max(1, m.host.BatchSize())
 	packets := make([]Packet, 0, batchSize)
@@ -358,10 +362,7 @@ func (m *Mux) runProfileToHost(ctx context.Context, profileID string, profileTun
 			return nil
 		case packet, ok := <-inbound:
 			if !ok {
-				if ctx.Err() != nil {
-					return nil
-				}
-				return fmt.Errorf("profile %q TUN inbound channel closed", profileID)
+				return nil
 			}
 			packets = append(packets, packet)
 		}
@@ -409,10 +410,7 @@ func (m *Mux) runProfileToHost(ctx context.Context, profileID string, profileTun
 			}
 		}
 		if closed {
-			if ctx.Err() != nil {
-				return nil
-			}
-			return fmt.Errorf("profile %q TUN inbound channel closed", profileID)
+			return nil
 		}
 	}
 }

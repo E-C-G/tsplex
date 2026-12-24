@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/netip"
 	"os"
 	"os/signal"
@@ -16,12 +17,15 @@ import (
 	"strings"
 	"syscall"
 	"text/tabwriter"
+	"time"
 
 	"github.com/maisem/tailmix/controlapi"
 	"github.com/maisem/tailmix/exitnodeview"
 	"github.com/maisem/tailmix/profilesocket"
+	"github.com/maisem/tailmix/relogin"
 	tailmixversion "github.com/maisem/tailmix/version"
 	"github.com/maisem/tailmix/wireguardcfg"
+	"tailscale.com/client/local"
 	"tailscale.com/cmd/tailscale/cli"
 	"tailscale.com/util/dnsname"
 )
@@ -68,6 +72,7 @@ type dependencies struct {
 	stderr    io.Writer
 	runCLI    cliRunner
 	newClient func(string) managementClient
+	renew     func(ctx context.Context, socket string, show func(url string) error) error
 	version   string
 }
 
@@ -102,6 +107,7 @@ func runWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		newClient: func(socketDir string) managementClient {
 			return controlapi.NewClient(socketDir)
 		},
+		renew:   renewLogin,
 		version: tailmixversion.String(),
 	})
 }
@@ -131,7 +137,7 @@ func runWithDependencies(ctx context.Context, args []string, deps dependencies) 
 	case "update":
 		err = runUpdate(ctx, client, args[1:], deps)
 	case "profiles":
-		err = runProfiles(ctx, client, args[1:], deps)
+		err = runProfiles(ctx, client, socketDir, args[1:], deps)
 	case "routes":
 		err = runRoutes(ctx, client, args[1:], deps)
 	case "exit-node":
@@ -389,7 +395,7 @@ func runStatus(ctx context.Context, client managementClient, args []string, deps
 	return nil
 }
 
-func runProfiles(ctx context.Context, client managementClient, args []string, deps dependencies) error {
+func runProfiles(ctx context.Context, client managementClient, socketDir string, args []string, deps dependencies) error {
 	if len(args) == 0 || isHelp(args[0]) {
 		fmt.Fprint(deps.stdout, profilesHelp)
 		return nil
@@ -472,6 +478,12 @@ func runProfiles(ctx context.Context, client managementClient, args []string, de
 			fmt.Fprintf(deps.stdout, "Devices of %q can no longer connect to this computer. Your own connections keep working.\n", result.Name)
 		}
 		return nil
+	case "renew":
+		name, err := oneOperand(args[1:], "profile name")
+		if err != nil {
+			return err
+		}
+		return runProfileRenew(ctx, client, socketDir, name, deps)
 	case "enable", "disable", "restart":
 		rest := args[1:]
 		jsonOutput, err := takeBool(&rest, "--json")
@@ -954,6 +966,42 @@ func runDNSSearch(ctx context.Context, client managementClient, args []string, d
 	return nil
 }
 
+func runProfileRenew(ctx context.Context, client managementClient, socketDir, name string, deps dependencies) error {
+	selected, err := client.Profile(ctx, name)
+	if err != nil {
+		return err
+	}
+	if selected.Kind == "wireguard" {
+		return fmt.Errorf("profile %q uses WireGuard, whose keys do not expire", selected.Name)
+	}
+	if !selected.Enabled || selected.RuntimeState == "down" {
+		return fmt.Errorf("profile %q is not started", selected.Name)
+	}
+	socket, err := profileLocalAPISocket(socketDir, selected)
+	if err != nil {
+		return err
+	}
+	if err := deps.renew(ctx, socket, func(url string) error {
+		_, err := fmt.Fprintf(deps.stdout, "To renew the key of %q, open:\n\n\t%s\n\n", selected.Name, url)
+		return err
+	}); err != nil {
+		return err
+	}
+	fmt.Fprintf(deps.stdout, "The key of %q is renewed.\n", selected.Name)
+	return nil
+}
+
+// renewLogin renews the login of the profile behind the LocalAPI at socket.
+func renewLogin(ctx context.Context, socket string, show func(url string) error) error {
+	return relogin.Run(ctx, &local.Client{
+		Socket:        socket,
+		UseSocketOnly: true,
+		Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return profilesocket.Dial(ctx, socket)
+		},
+	}, show)
+}
+
 func runTailscale(ctx context.Context, client managementClient, socketDir string, args []string, deps dependencies) error {
 	if len(args) == 0 || isHelp(args[0]) {
 		fmt.Fprint(deps.stdout, tailscaleHelp)
@@ -1353,6 +1401,13 @@ func openClosed(open bool) string {
 	return "closed"
 }
 
+func keyExpiry(expiry time.Time) string {
+	if expiry.IsZero() {
+		return "never"
+	}
+	return expiry.Local().Format("2006-01-02 15:04")
+}
+
 func writeProfile(w io.Writer, profile controlapi.Profile) {
 	table := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 	rows := [][2]string{
@@ -1369,6 +1424,7 @@ func writeProfile(w io.Writer, profile controlapi.Profile) {
 		{"Accept all routes", yesNo(profile.AcceptAllRoutes)},
 		{"Accept all DNS routes", yesNo(profile.AcceptAllDNSRoutes)},
 		{"Incoming connections", openClosed(!profile.ShieldsUp)},
+		{"Key expires", keyExpiry(profile.KeyExpiry)},
 		{"LocalAPI socket", profile.LocalAPISocket},
 		{"Error", profile.LastError},
 	}
@@ -1703,6 +1759,7 @@ const profilesHelp = `Usage:
   tsplex profiles disable <profile> [--json]
   tsplex profiles restart <profile> [--json]
   tsplex profiles inbound <profile> <on|off> [--json]
+  tsplex profiles renew <profile>
   tsplex profiles remove <profile> [--purge --yes] [--json]
 
 Add options:
@@ -1715,6 +1772,10 @@ Add options:
 Inbound sets whether devices of a Tailscale profile may connect to this
 computer. It is off by default, and replaces the --shields-up flag of the
 tailscale commands. Connections you open yourself always work.
+
+Renew logs this computer in again to a Tailscale profile, which postpones the
+date its key expires. It keeps its name and address, and stays connected
+meanwhile. "profiles show" tells when the key expires.
 `
 
 const routesHelp = `Usage:

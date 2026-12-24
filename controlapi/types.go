@@ -56,6 +56,7 @@ type Profile struct {
 	ShieldsUp              bool                    `json:"shieldsUp"`
 	AllowInbound           bool                    `json:"allowInbound"`
 	AuthURL                string                  `json:"authUrl,omitempty"`
+	KeyExpiry              time.Time               `json:"keyExpiry,omitzero"`
 	LocalAPISocket         string                  `json:"localApiSocket,omitempty"`
 	AvailableRoutes        []AvailableIPRoute      `json:"availableRoutes,omitempty"`
 	AvailableDNSRoutes     []AvailableDNSRoute     `json:"availableDnsRoutes,omitempty"`
