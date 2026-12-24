@@ -192,6 +192,8 @@ without restarting other profiles.
 
 ## Updates
 
+New versions are on the
+[releases page](https://github.com/E-C-G/tsplex/releases).
 tsplex does not update itself and has no update server; the `tsplex update`
 commands report that. Install a newer version over the old one to upgrade.
 

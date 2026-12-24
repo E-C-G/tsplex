@@ -16,7 +16,7 @@ require (
 	golang.org/x/sys v0.51.0
 	golang.zx2c4.com/wireguard/windows v1.0.1
 	gvisor.dev/gvisor v0.0.0-20261117040555-0303b2605d5e
-	tailscale.com v1.106.6
+	tailscale.com v1.106.8
 )
 
 require (

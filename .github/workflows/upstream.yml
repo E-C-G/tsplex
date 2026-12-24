@@ -1,0 +1,43 @@
+name: upstream
+
+# tsplex embeds Tailscale's code and starts from tailmix. Every day, this looks
+# for a new stable Tailscale, new tailmix changes and known vulnerabilities, and
+# keeps one open issue for each. For Tailscale it also prepares a branch with
+# the update and runs the checks on it.
+
+on:
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: upstream
+
+jobs:
+  watch:
+    # Upstream has its own way to update.
+    if: github.repository != 'maisem/tailmix' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the update branch
+      issues: write
+      actions: write # start checks on that branch
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Tailscale
+        run: ./scripts/upstream.sh tailscale
+      - name: tailmix
+        if: always()
+        run: ./scripts/upstream.sh tailmix
+      - name: Known vulnerabilities
+        if: always()
+        run: ./scripts/upstream.sh vulnerabilities

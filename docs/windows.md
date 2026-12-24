@@ -9,27 +9,39 @@ Windows 10 (1809) or later and an Administrator account are required.
 
 ## Install
 
-1. Download `tsplex-windows-amd64.zip` (or `-arm64`) and extract it.
-2. Right-click `install.ps1` → **Run with PowerShell**, or from a terminal:
+1. Download `tsplex-setup-amd64.exe` (`-arm64` for ARM processors) from the
+   [latest release](https://github.com/E-C-G/tsplex/releases/latest).
+2. Run it. The files are not code-signed yet, so SmartScreen shows "Windows
+   protected your PC": choose **More info**, then **Run anyway**.
+3. Click the tsplex icon near the clock, then **Add tailnet…**.
 
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\install.ps1
-   ```
+The installer copies the programs to `C:\Program Files\tsplex`, registers and
+starts the `tsplexd` service, adds `tsplex` to the system `PATH`, allows
+tsplexd's inbound UDP through Windows Defender Firewall (for direct
+connections; without it traffic is relayed through DERP), and starts the tray
+app. `tsplex-setup-amd64.exe /S` installs without a window.
 
-   The script asks for elevation, installs to `C:\Program Files\tsplex`,
-   registers and starts the `tsplexd` service, adds `tsplex` to the system
-   `PATH`, allows tsplexd's inbound UDP through Windows Defender Firewall
-   (for direct connections; without it traffic is relayed through DERP), and
-   starts the tray app.
+Run a newer installer to upgrade. Your tailnets stay logged in. tsplex does not
+update itself on Windows; to hear about new versions, choose **Watch** →
+**Custom** → **Releases** on GitHub.
 
-Rerun `install.ps1` from a newer release to upgrade. Your tailnets stay
-logged in. tsplex does not update itself on Windows.
+Before running a file, you can check that this repository's workflow built it,
+with the [GitHub CLI](https://cli.github.com):
+
+```powershell
+gh attestation verify tsplex-setup-amd64.exe --repo E-C-G/tsplex
+```
+
+Each release also has the same files as a zip. Extract it and run
+`powershell -ExecutionPolicy Bypass -File .\install.ps1`.
 
 ## Coming from tailmix
 
 tsplex and tailmix share no name, folder, adapter or default address pool, so
 they can be installed together, each with its own networks. To move the
-networks you already have in tailmix instead of logging in again:
+networks you already have in tailmix instead of logging in again, tick **Take
+over the networks of tailmix** in the installer (offered while tsplex has no
+network of its own), or with the zip:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -ImportTailmix
@@ -170,9 +182,11 @@ Restart-Service tsplexd
 
 ## Uninstall
 
-Run `uninstall.ps1` from `C:\Program Files\tsplex` (or the release folder).
-Add `-Purge` to also delete `%ProgramData%\tsplex`, which logs this computer
-out of every tailnet.
+Open Windows Settings → **Apps** → **Installed apps** and uninstall tsplex. It
+asks whether to keep this computer's networks and keys for a later installation.
+
+From a terminal, run `uninstall.ps1` in `C:\Program Files\tsplex`. Add `-Purge`
+to also delete `%ProgramData%\tsplex`, which holds the networks and keys.
 
 ## Building from source
 
@@ -184,13 +198,19 @@ scripts/windows/dist.sh            # dist/tsplex-windows-{amd64,arm64}.zip
 
 The script downloads Wintun 0.14.1 from wintun.net and verifies its checksum.
 
-To publish a release, push a version tag. The `windows-release` workflow
-tests on Windows, builds both zips, and publishes them with checksums:
+On Windows, `scripts/windows/setup.ps1 dist\tsplex-windows-amd64.zip` then builds
+the installer, with a pinned NSIS.
+
+To publish a release, push a version tag on a commit of `main`. The
+`windows-release` workflow tests on Windows, builds the zips and installers,
+installs one, and publishes them with checksums and a build attestation:
 
 ```sh
-git tag -a v0.2.0-windows.2 -m v0.2.0-windows.2
-git push origin v0.2.0-windows.2
+git tag -a v0.2.0 -m v0.2.0
+git push origin v0.2.0
 ```
+
+A tag with a suffix, such as `v0.2.0-rc.1`, becomes a pre-release.
 
 For development on Windows, build with `GOOS=windows go build ./cmd/...` and
 run `tsplexd.exe` from an elevated terminal. Without the service, put

@@ -66,6 +66,7 @@ $script:restartServiceOnFailure = $false
 $script:restoreTailmixOnFailure = $false
 $script:imported = $false
 trap {
+    Write-Host "Error: $_"
     if ($script:restoreTailmixOnFailure) {
         Write-Host 'Import failed; giving the networks back to tailmix.'
         Stop-Service -Name $serviceName -Force -ErrorAction SilentlyContinue
@@ -80,8 +81,13 @@ trap {
         Write-Host 'Install failed; starting the previous tsplexd again.'
         Start-Service -Name $serviceName -ErrorAction SilentlyContinue
     }
+    try { Stop-Transcript | Out-Null } catch { }
     break
 }
+
+# A silent installation shows nothing, so keep a log.
+New-Item -ItemType Directory -Force -Path $installDir | Out-Null
+Start-Transcript -Path (Join-Path $installDir 'install.log') | Out-Null
 
 Write-Host 'Stopping running tsplex components...'
 $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
@@ -96,7 +102,6 @@ Get-Process -Name 'tsplex-tray' -ErrorAction SilentlyContinue | Stop-Process -Fo
 Get-Process -Name 'tsplex-tray', 'tsplexd' -ErrorAction SilentlyContinue | Wait-Process -Timeout 30 -ErrorAction SilentlyContinue
 
 Write-Host "Installing to $installDir..."
-New-Item -ItemType Directory -Force -Path $installDir | Out-Null
 foreach ($file in $files + @('install.ps1', 'uninstall.ps1', 'README.md', 'LICENSE.txt', 'wintun-LICENSE.txt', 'THIRD-PARTY-LICENSES.md')) {
     $path = Join-Path $source $file
     if (-not (Test-Path $path)) { continue }
@@ -136,6 +141,28 @@ if (-not (($machinePath -split ';') -contains $installDir)) {
     Write-Host "Added $installDir to the system PATH (open a new terminal to use 'tsplex')."
 }
 
+# List tsplex in Windows' installed apps, which can then remove it.
+$version = ((& (Join-Path $installDir 'tsplex.exe') version | Select-Object -First 1) -split ' ')[-1]
+$powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$uninstall = "`"$powershell`" -NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $installDir 'uninstall.ps1')`""
+$app = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\tsplex'
+New-Item -Force -Path $app | Out-Null
+$size = (Get-ChildItem $installDir -File | Measure-Object -Property Length -Sum).Sum / 1KB
+foreach ($property in @{
+        DisplayName          = 'tsplex'
+        DisplayVersion       = $version.TrimStart('v')
+        Publisher            = 'tsplex contributors'
+        URLInfoAbout         = 'https://github.com/E-C-G/tsplex'
+        InstallLocation      = $installDir
+        UninstallString      = "$uninstall -Ask"
+        QuietUninstallString = $uninstall
+    }.GetEnumerator()) {
+    Set-ItemProperty -Path $app -Name $property.Key -Value $property.Value
+}
+foreach ($property in @{ NoModify = 1; NoRepair = 1; EstimatedSize = [int]$size }.GetEnumerator()) {
+    Set-ItemProperty -Path $app -Name $property.Key -Value $property.Value -Type DWord
+}
+
 if ($ImportTailmix) {
     Write-Host 'Stopping tailmix and importing its networks...'
     $tailmix = Get-Service -Name $tailmixService -ErrorAction SilentlyContinue
@@ -170,7 +197,10 @@ $script:restoreTailmixOnFailure = $false
 
 if (-not $NoTray) {
     $tray = Join-Path $installDir 'tsplex-tray.exe'
-    Set-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'tsplex-tray' -Value "`"$tray`""
+    # A new Windows account may not have this key yet.
+    $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    if (-not (Test-Path $run)) { New-Item -Path $run | Out-Null }
+    Set-ItemProperty -Path $run -Name 'tsplex-tray' -Value "`"$tray`""
     # Launch through Explorer so the tray runs unelevated, as the signed-in user.
     Start-Process -FilePath 'explorer.exe' -ArgumentList "`"$tray`""
 }
@@ -182,3 +212,4 @@ if ($ImportTailmix) {
 }
 Write-Host 'Add a tailnet from the tray icon (Add tailnet...), or from a new terminal:'
 Write-Host '    tsplex ts login'
+Stop-Transcript | Out-Null

@@ -11,10 +11,15 @@ service removes tsplex's network adapter, routes and DNS rules.
 Also delete %ProgramData%\tsplex, which holds every tailnet's node keys and
 login state, and tsplex's registry key. Without it a reinstall keeps your
 tailnets logged in.
+
+.PARAMETER Ask
+Ask in a window whether to purge, and allow canceling. Windows' installed apps
+page uses it.
 #>
 [CmdletBinding()]
 param(
-    [switch]$Purge
+    [switch]$Purge,
+    [switch]$Ask
 )
 
 $ErrorActionPreference = 'Stop'
@@ -23,8 +28,18 @@ $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"")
     if ($Purge) { $arguments += '-Purge' }
+    if ($Ask) { $arguments += '-Ask' }
     $process = Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $arguments -Wait -PassThru
     exit $process.ExitCode
+}
+
+if ($Ask) {
+    Add-Type -AssemblyName System.Windows.Forms
+    $answer = [Windows.Forms.MessageBox]::Show(
+        "Also delete this computer's networks and keys?`n`nYes: remove everything. You will have to log in to each network again.`nNo: keep them for a later installation.",
+        'Uninstall tsplex', 'YesNoCancel', 'Question', 'Button2')
+    if ($answer -eq 'Cancel') { exit 0 }
+    $Purge = $answer -eq 'Yes'
 }
 
 $installDir = Join-Path $env:ProgramFiles 'tsplex'
@@ -61,6 +76,8 @@ Get-NetFirewallRule -DisplayName 'tsplex (tsplexd)' -ErrorAction SilentlyContinu
 $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
 $entries = $machinePath -split ';' | Where-Object { $_ -and $_ -ne $installDir }
 [Environment]::SetEnvironmentVariable('Path', ($entries -join ';'), 'Machine')
+
+Remove-Item -Recurse -Force -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\tsplex' -ErrorAction SilentlyContinue
 
 if (Test-Path $installDir) {
     # This script may itself live in the install directory; PowerShell has

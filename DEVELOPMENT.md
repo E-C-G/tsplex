@@ -96,6 +96,17 @@ make check
 See [docs/darwin-testing.md](docs/darwin-testing.md) for the privileged macOS
 TUN integration workflow.
 
+## Following Tailscale and tailmix
+
+The `upstream` workflow runs every day. It opens an issue when there is a new
+stable Tailscale, when tailmix has new changes, or when `govulncheck` finds a
+known vulnerability in the shipped code. For Tailscale it also pushes a branch
+with the update and starts the checks on it; the issue links to both. Nothing is
+merged or released by itself: a fix reaches users with the next version tag.
+
+Preview what it would do with `DRY_RUN=1 scripts/upstream.sh tailscale` (or
+`tailmix`, `vulnerabilities`). The first one switches to the update branch.
+
 ## Dependency licenses
 
 Check that dependency licenses are accepted and the generated report is

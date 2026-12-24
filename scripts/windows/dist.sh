@@ -47,6 +47,7 @@ for arch in ${*:-amd64 arm64}; do
 	cp scripts/windows/install.ps1 scripts/windows/uninstall.ps1 "$stage/"
 	cp docs/windows.md "$stage/README.md"
 	cp LICENSE "$stage/LICENSE.txt"
+	printf '%s\n' "$version" >"$stage/VERSION.txt"
 	cp licenses/tailmix.md "$stage/THIRD-PARTY-LICENSES.md"
 	archive="$root/dist/tsplex-windows-$arch.zip"
 	rm -f "$archive"
