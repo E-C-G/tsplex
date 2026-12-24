@@ -1,0 +1,60 @@
+name: windows-package
+
+# Builds the Windows zips and installers, and installs one for real. Called by
+# checks and windows-release, so a release ships what the checks tested.
+
+on:
+  workflow_call:
+    inputs:
+      revision:
+        description: Commit to build (defaults to the event commit)
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  zip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.revision || github.sha }}
+          # mkversion derives the version from tags and history.
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: ./scripts/windows/dist.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tsplex-windows-zip
+          path: dist/tsplex-windows-*.zip
+          if-no-files-found: error
+
+  installer:
+    needs: zip
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.revision || github.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: tsplex-windows-zip
+          path: dist
+      - name: Build the installers
+        shell: pwsh
+        run: |
+          ./scripts/windows/setup.ps1 dist/tsplex-windows-amd64.zip
+          ./scripts/windows/setup.ps1 dist/tsplex-windows-arm64.zip
+      - name: Install, upgrade and uninstall
+        shell: pwsh
+        run: ./scripts/windows/setup_test.ps1 dist/tsplex-setup-amd64.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tsplex-windows
+          path: |
+            dist/tsplex-setup-*.exe
+            dist/tsplex-windows-*.zip
+          if-no-files-found: error

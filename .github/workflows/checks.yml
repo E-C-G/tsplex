@@ -14,6 +14,7 @@ on:
       - scripts/windows/**
       - integration/**
       - .github/workflows/checks.yml
+      - .github/workflows/windows-package.yml
   push:
     branches: [main]
     paths:
@@ -27,6 +28,7 @@ on:
       - scripts/windows/**
       - integration/**
       - .github/workflows/checks.yml
+      - .github/workflows/windows-package.yml
   schedule:
     - cron: "23 9 * * *"
   workflow_dispatch:
@@ -138,3 +140,9 @@ jobs:
           Move-Item e2e/bin/tailmix.exe e2e/bin/tsplex.exe
           Copy-Item e2e/wintun/bin/amd64/wintun.dll e2e/bin/
           ./scripts/windows/robustness_test.ps1 -Dir e2e/bin
+
+  windows-package:
+    if: github.repository != 'maisem/tailmix' && (github.event_name != 'workflow_dispatch' || inputs.suite != 'linux-network')
+    uses: ./.github/workflows/windows-package.yml
+    with:
+      revision: ${{ inputs.revision }}

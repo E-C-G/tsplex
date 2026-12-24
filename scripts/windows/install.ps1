@@ -136,6 +136,28 @@ if (-not (($machinePath -split ';') -contains $installDir)) {
     Write-Host "Added $installDir to the system PATH (open a new terminal to use 'tsplex')."
 }
 
+# List tsplex in Windows' installed apps, which can then remove it.
+$version = ((& (Join-Path $installDir 'tsplex.exe') version | Select-Object -First 1) -split ' ')[-1]
+$powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$uninstall = "`"$powershell`" -NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $installDir 'uninstall.ps1')`""
+$app = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\tsplex'
+New-Item -Force -Path $app | Out-Null
+$size = (Get-ChildItem $installDir -File | Measure-Object -Property Length -Sum).Sum / 1KB
+foreach ($property in @{
+        DisplayName          = 'tsplex'
+        DisplayVersion       = $version.TrimStart('v')
+        Publisher            = 'tsplex contributors'
+        URLInfoAbout         = 'https://github.com/E-C-G/tsplex'
+        InstallLocation      = $installDir
+        UninstallString      = "$uninstall -Ask"
+        QuietUninstallString = $uninstall
+    }.GetEnumerator()) {
+    Set-ItemProperty -Path $app -Name $property.Key -Value $property.Value
+}
+foreach ($property in @{ NoModify = 1; NoRepair = 1; EstimatedSize = [int]$size }.GetEnumerator()) {
+    Set-ItemProperty -Path $app -Name $property.Key -Value $property.Value -Type DWord
+}
+
 if ($ImportTailmix) {
     Write-Host 'Stopping tailmix and importing its networks...'
     $tailmix = Get-Service -Name $tailmixService -ErrorAction SilentlyContinue

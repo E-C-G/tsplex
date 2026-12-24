@@ -1,12 +1,12 @@
 name: windows-release
 
-# Builds the Windows zips and publishes them as a GitHub release when a
-# version tag is pushed, for example:
+# Publishes the Windows installers as a GitHub release when a version tag is
+# pushed, for example:
 #
-#   git tag -a v0.2.0-windows.2 -m v0.2.0-windows.2
-#   git push origin v0.2.0-windows.2
+#   git tag -a v0.2.0 -m v0.2.0
+#   git push origin v0.2.0
 #
-# Run it manually (Actions → windows-release → Run workflow) to build the zips
+# Run it manually (Actions → windows-release → Run workflow) to build the files
 # as workflow artifacts without publishing a release.
 
 on:
@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   test:
@@ -31,44 +31,54 @@ jobs:
       # GitHub-hosted runners are elevated, so named-pipe tests run too.
       - run: go test ./...
 
+  package:
+    if: github.repository != 'maisem/tailmix'
+    uses: ./.github/workflows/windows-package.yml
+
   release:
-    needs: test
+    needs: [test, package]
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      # Sign the statement that this workflow built the files.
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v6
         with:
-          # mkversion derives the version from tags and history.
           fetch-depth: 0
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-      - name: Build Windows zips
-        run: ./scripts/windows/dist.sh
-      - name: Checksums
-        working-directory: dist
-        run: sha256sum tsplex-windows-*.zip > SHA256SUMS.txt
-      - uses: actions/upload-artifact@v4
+      - name: Require a commit of the main branch
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - uses: actions/download-artifact@v4
         with:
           name: tsplex-windows
-          path: |
-            dist/tsplex-windows-*.zip
-            dist/SHA256SUMS.txt
+          path: dist
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum tsplex-* > SHA256SUMS.txt
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/*
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
           cat > notes.md <<EOF
-          Windows build of tsplex, a fork of [maisem/tailmix](https://github.com/maisem/tailmix) that connects one PC to several Tailscale tailnets at once and runs next to the official Tailscale client.
+          tsplex connects one Windows PC to several Tailscale or Headscale networks at once. It starts from [maisem/tailmix](https://github.com/maisem/tailmix).
 
-          **Install:** download \`tsplex-windows-amd64.zip\` (or \`-arm64\`), extract it, and run \`install.ps1\`. See the [Windows guide](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs/windows.md).
+          **Install or upgrade:** run \`tsplex-setup-amd64.exe\` (\`-arm64\` for ARM processors). An upgrade keeps your networks. See the [Windows guide](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs/windows.md).
 
-          Checksums are in \`SHA256SUMS.txt\`. The binaries are not code-signed, so Windows SmartScreen may warn. Not affiliated with Tailscale Inc.
+          **The files are not code-signed**, so Windows SmartScreen warns about an unknown publisher. To check that this repository built a file, run:
+
+          \`\`\`
+          gh attestation verify tsplex-setup-amd64.exe --repo ${GITHUB_REPOSITORY}
+          \`\`\`
+
+          Not affiliated with Tailscale Inc.
           EOF
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/tsplex-windows-*.zip dist/SHA256SUMS.txt --clobber
-          else
-            gh release create "$TAG" dist/tsplex-windows-*.zip dist/SHA256SUMS.txt \
-              --title "tsplex $TAG" --notes-file notes.md --latest
-          fi
+          kind=--latest
+          case $TAG in *-*) kind=--prerelease ;; esac
+          gh release create "$TAG" dist/* --verify-tag "$kind" \
+            --title "tsplex $TAG" --notes-file notes.md --generate-notes
