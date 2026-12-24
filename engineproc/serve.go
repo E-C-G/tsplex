@@ -17,7 +17,6 @@ import (
 	"github.com/maisem/tailmix/operator"
 	"github.com/maisem/tailmix/profile"
 	"github.com/maisem/tailmix/tunmux"
-	"golang.org/x/net/http2"
 	"tailscale.com/ipn/ipnlocal"
 )
 
@@ -69,13 +68,18 @@ func (s *server) serve(conn *pipeConn) error {
 	mux.HandleFunc("POST /exit-node", s.withEngine(s.exitNode))
 	mux.HandleFunc("POST /inbound", s.withEngine(s.inbound))
 	mux.HandleFunc("POST /operators", s.withEngine(s.setOperators))
-	h2 := &http2.Server{
-		MaxConcurrentStreams:         maxStreams,
-		MaxReadFrameSize:             maxFrameSize,
-		MaxUploadBufferPerConnection: connWindow,
-		MaxUploadBufferPerStream:     streamWindow,
+	h2 := &http.Server{
+		Handler:   mux,
+		Protocols: unencryptedHTTP2(),
+		HTTP2: &http.HTTP2Config{
+			MaxConcurrentStreams:          maxStreams,
+			MaxReadFrameSize:              maxFrameSize,
+			MaxReceiveBufferPerConnection: connWindow,
+			MaxReceiveBufferPerStream:     streamWindow,
+		},
 	}
-	h2.ServeConn(conn, &http2.ServeConnOpts{Handler: mux})
+	// Serve returns once the listener's only connection is closed.
+	_ = h2.Serve(newPipeListener(conn))
 	// The daemon closed its end or died. Never linger: a new process for the
 	// same network must not find this one still using its identity.
 	exitAfter(shutdownTimeout)

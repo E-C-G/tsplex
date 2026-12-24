@@ -18,21 +18,23 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
+	"net/netip"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/maisem/tailmix/profile"
 	"golang.org/x/net/dns/dnsmessage"
-	"net/netip"
 )
 
 // CommandArg is the argument that makes tsplexd run as an engine process.
 const CommandArg = "be-engine"
 
 const (
-	streamWindow = 4 << 20 // flow-control window of one stream
-	connWindow   = 16 << 20
+	streamWindow = 1 << 20   // flow-control window of one stream
+	connWindow   = 4<<20 - 1 // the most net/http accepts
 	maxFrameSize = 1 << 20
 	maxStreams   = 1000
 
@@ -193,3 +195,38 @@ func copyFromStream(conn net.Conn, stream io.Reader, datagram bool) error {
 func exitAfter(d time.Duration) {
 	time.AfterFunc(d, func() { os.Exit(1) })
 }
+
+func unencryptedHTTP2() *http.Protocols {
+	protocols := new(http.Protocols)
+	protocols.SetUnencryptedHTTP2(true)
+	return protocols
+}
+
+// pipeListener accepts one connection, then reports its end.
+type pipeListener struct {
+	conns  chan net.Conn
+	closed chan struct{}
+}
+
+func newPipeListener(conn *pipeConn) *pipeListener {
+	l := &pipeListener{conns: make(chan net.Conn, 1), closed: make(chan struct{})}
+	closeConn := conn.closeFn
+	conn.closeFn = sync.OnceValue(func() error {
+		defer close(l.closed)
+		return closeConn()
+	})
+	l.conns <- conn
+	return l
+}
+
+func (l *pipeListener) Accept() (net.Conn, error) {
+	select {
+	case conn := <-l.conns:
+		return conn, nil
+	case <-l.closed:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l *pipeListener) Close() error   { return nil }
+func (l *pipeListener) Addr() net.Addr { return pipeAddr{} }

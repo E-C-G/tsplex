@@ -20,7 +20,6 @@ import (
 	"github.com/tailscale/wireguard-go/conn"
 	"github.com/tailscale/wireguard-go/tun"
 	"golang.org/x/net/dns/dnsmessage"
-	"golang.org/x/net/http2"
 	"tailscale.com/types/logger"
 )
 
@@ -55,7 +54,7 @@ type Engine struct {
 	cfg    Config
 	cmd    *exec.Cmd
 	stdin  io.Closer
-	client *http2.ClientConn
+	client *http.ClientConn
 	ctx    context.Context
 	cancel context.CancelFunc
 	done   chan struct{}
@@ -110,13 +109,18 @@ func (e *Engine) Start(ctx context.Context) error {
 	e.cmd, e.stdin = cmd, stdin
 	go e.wait()
 
-	transport := &http2.Transport{
-		AllowHTTP:                  true,
-		DisableCompression:         true,
-		StrictMaxConcurrentStreams: true,
-		MaxReadFrameSize:           maxFrameSize,
+	transport := &http.Transport{
+		Protocols:          unencryptedHTTP2(),
+		DisableCompression: true,
+		HTTP2: &http.HTTP2Config{
+			StrictMaxConcurrentRequests: true,
+			MaxReadFrameSize:            maxFrameSize,
+		},
+		DialContext: func(context.Context, string, string) (net.Conn, error) {
+			return &pipeConn{Reader: stdout, w: stdin, closeFn: stdin.Close}, nil
+		},
 	}
-	e.client, err = transport.NewClientConn(&pipeConn{Reader: stdout, w: stdin, closeFn: stdin.Close})
+	e.client, err = transport.NewClientConn(ctx, "http", "engine:80")
 	if err != nil {
 		e.kill("no connection: %v", err)
 		return err
