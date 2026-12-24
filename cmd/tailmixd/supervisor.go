@@ -53,6 +53,9 @@ type daemonConfig struct {
 	// EngineCommand runs each Tailscale network's engine in a process of its
 	// own. Empty runs them all in this process.
 	EngineCommand []string
+	// WatchNetwork calls changed when the host's network changes, until stop.
+	// Nil never applies the routes and DNS settings again for that reason.
+	WatchNetwork func(changed func()) (stop func(), err error)
 }
 
 type managedProfile struct {
@@ -192,6 +195,21 @@ func (s *supervisor) Run(ctx context.Context) (retErr error) {
 	if s.cfg.Updater != nil {
 		go s.runUpdateLoop(s.ctx)
 	}
+	networkChanged := make(chan struct{}, 1)
+	refresh := newNetworkRefresh()
+	defer refresh.timer.Stop()
+	if s.cfg.WatchNetwork != nil && s.cfg.Mode == "tun" {
+		stop, err := s.cfg.WatchNetwork(func() {
+			select {
+			case networkChanged <- struct{}{}:
+			default:
+			}
+		})
+		if err != nil {
+			return errors.Join(err, s.close())
+		}
+		defer stop()
+	}
 
 	defer func() {
 		retErr = errors.Join(retErr, s.close())
@@ -217,6 +235,16 @@ func (s *supervisor) Run(ctx context.Context) (retErr error) {
 			s.mu.Lock()
 			s.observeRuntimeUpdateLocked(update)
 			s.mu.Unlock()
+		case <-networkChanged:
+			refresh.changed()
+		case <-refresh.timer.C:
+			s.mu.Lock()
+			err := s.refreshNetworkLocked()
+			s.mu.Unlock()
+			if err != nil {
+				fmt.Fprintf(s.cfg.Stderr, "apply the network settings again: %v\n", err)
+				refresh.failed()
+			}
 		case restart := <-s.updateRestart:
 			return &restart
 		}
@@ -865,6 +893,7 @@ func (s *supervisor) projectProfileLocked(configured state.Profile) controlapi.P
 		result.PeerCount = status.PeerCount
 		result.ShieldsUp = status.ShieldsUp
 		result.AuthURL = status.AuthURL
+		result.KeyExpiry = status.KeyExpiry
 		if managed.exited {
 			result.RuntimeState = "error"
 		} else if engineApplyDegraded(managed.runtime.Engine) {

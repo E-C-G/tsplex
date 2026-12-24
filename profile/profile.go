@@ -37,6 +37,7 @@ type Status struct {
 	SelfNodeID      string
 	SelfDNSName     string
 	SelfIPs         []netip.Addr
+	KeyExpiry       time.Time // zero if the node key does not expire
 	Peers           []PeerStatus
 	Services        []ServiceStatus
 	PeerCount       int

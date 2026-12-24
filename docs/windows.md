@@ -135,6 +135,21 @@ version can no longer read them. The service encrypts for its own account
 tailmix keeps its own copy in plaintext. After an import, delete it with
 tailmix's `uninstall.ps1 -Purge` once tsplex works.
 
+## Key expiry
+
+A Tailscale or Headscale network disconnects this computer when its node key
+expires, until you log in again. From 14 days before, tsplex says so in the
+tray, with a Windows notification at 14 days, 3 days, 1 day and at expiry, and in
+`tsplex status`. To renew the key, use **Renew login…** in the network's tray
+submenu, or run:
+
+```powershell
+tsplex profiles renew work
+```
+
+The computer keeps its name and address, and stays connected meanwhile.
+`tsplex profiles show work` tells when the key expires.
+
 ## Files and logs
 
 | What | Where |

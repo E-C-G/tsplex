@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	tailmixdns "github.com/maisem/tailmix/dns"
 	"github.com/maisem/tailmix/secretfile"
@@ -222,7 +223,11 @@ func projectTSNetStatus(cfg TSNetConfig, st *ipnstate.Status, prefs ipn.PrefsVie
 	}
 	selfNode := ""
 	selfDNSName := ""
+	var keyExpiry time.Time
 	if st.Self != nil {
+		if st.Self.KeyExpiry != nil {
+			keyExpiry = st.Self.KeyExpiry.UTC()
+		}
 		selfNode = nodeIDString(st.Self.ID, st.Self.NodeID)
 		selfDNSName = normalizeDNSRoute(st.Self.DNSName)
 	}
@@ -333,6 +338,7 @@ func projectTSNetStatus(cfg TSNetConfig, st *ipnstate.Status, prefs ipn.PrefsVie
 		SelfNodeID:      selfNode,
 		SelfDNSName:     selfDNSName,
 		SelfIPs:         ips,
+		KeyExpiry:       keyExpiry,
 		Peers:           peers,
 		Services:        services,
 		PeerCount:       len(peers),

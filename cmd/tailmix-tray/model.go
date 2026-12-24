@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/maisem/tailmix/controlapi"
 )
@@ -47,6 +48,8 @@ type profileModel struct {
 	HasInbound   bool
 	AllowInbound bool
 	NeedsLogin   bool
+	KeyExpiry    time.Time
+	KeyNotice    string // e.g. "key expires in 3 days", when it needs attention
 	AuthURL      string
 	SelfIP       netip.Addr
 	SelfName     string
@@ -69,7 +72,7 @@ type exitOption struct {
 	Selected    bool
 }
 
-func buildModel(status controlapi.Status, err error) trayModel {
+func buildModel(status controlapi.Status, err error, now time.Time) trayModel {
 	if err != nil {
 		return trayModel{
 			Icon:     iconOffline,
@@ -84,7 +87,7 @@ func buildModel(status controlapi.Status, err error) trayModel {
 		if p.Removed {
 			continue
 		}
-		pm := profileModelFor(p)
+		pm := profileModelFor(p, now)
 		m.Profiles = append(m.Profiles, pm)
 		if !p.Enabled {
 			continue
@@ -127,10 +130,15 @@ func buildModel(status controlapi.Status, err error) trayModel {
 	if m.Up && m.Exit.Selected != "" {
 		m.Tooltip += "\nExit node: " + m.Exit.Selected
 	}
+	for _, p := range m.Profiles {
+		if p.KeyNotice != "" {
+			m.Tooltip += "\n" + p.Name + ": " + p.KeyNotice
+		}
+	}
 	return m
 }
 
-func profileModelFor(p controlapi.Profile) profileModel {
+func profileModelFor(p controlapi.Profile, now time.Time) profileModel {
 	pm := profileModel{
 		Name:         p.Name,
 		State:        p.RuntimeState,
@@ -143,7 +151,9 @@ func profileModelFor(p controlapi.Profile) profileModel {
 		SelfName:     strings.TrimSuffix(p.SelfDNSName, "."),
 		LocalAPI:     p.LocalAPISocket,
 		LastError:    p.LastError,
+		KeyExpiry:    p.KeyExpiry,
 	}
+	pm.KeyNotice, _ = p.KeyExpiryNotice(now)
 	for _, ip := range p.SelfIPs {
 		if ip.Is4() {
 			pm.SelfIP = ip
@@ -154,6 +164,9 @@ func profileModelFor(p controlapi.Profile) profileModel {
 		pm.SelfIP = p.SelfIPs[0]
 	}
 	pm.Title = p.Name + " — " + stateLabel(p)
+	if pm.KeyNotice != "" {
+		pm.Title += ", " + pm.KeyNotice
+	}
 	var detail []string
 	if suffix := strings.TrimSuffix(p.MagicDNSSuffix, "."); suffix != "" {
 		detail = append(detail, suffix)
@@ -245,6 +258,7 @@ func (m trayModel) signature() string {
 	fmt.Fprintf(&b, "%t|%t|%d|%v|%s\n", m.Reachable, m.Up, m.Icon, m.Lit, m.Headline)
 	for _, p := range m.Profiles {
 		fmt.Fprintf(&b, "%s|%s|%s|%t|%s|%s\n", p.Name, p.Title, p.Detail, p.Enabled, p.AuthURL, p.LastError)
+		fmt.Fprintf(&b, "%s|%d\n", p.KeyNotice, p.KeyExpiry.Unix())
 	}
 	fmt.Fprintf(&b, "%s|%s\n", m.Exit.SelectedNode, m.Exit.State)
 	for _, o := range m.Exit.Options {

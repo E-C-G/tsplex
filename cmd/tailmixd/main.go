@@ -200,6 +200,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		UpdateDelay:   defaultUpdateDelay,
 		Interfaces:    conflictInterfaces(),
 		EngineCommand: []string{executable, engineproc.CommandArg},
+		WatchNetwork:  watchHostNetwork,
 	})
 	err = supervisor.Run(ctx)
 	var restart *updateRestart

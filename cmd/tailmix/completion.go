@@ -361,6 +361,7 @@ func completionCommandTree() *completionCommand {
 			leaf("disable", "Disable a profile", []completionFlag{jsonFlag()}, completionProfile),
 			leaf("restart", "Restart a profile", []completionFlag{jsonFlag()}, completionProfile),
 			leaf("inbound", "Allow or refuse incoming connections", []completionFlag{jsonFlag()}, completionProfile, completionOnOff),
+			leaf("renew", "Log in again to renew the key", nil, completionProfile),
 			leaf("remove", "Remove a profile", []completionFlag{
 				flag("Delete retained identity and bindings", completionNoValue, "--purge"),
 				flag("Confirm a purge without prompting", completionNoValue, "--yes"), jsonFlag(),

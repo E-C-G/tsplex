@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"net/netip"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/maisem/tailmix/controlapi"
 	"github.com/maisem/tailmix/networkplan"
@@ -38,10 +40,13 @@ func (s *supervisor) Status(_ context.Context) (controlapi.Status, error) {
 	if s.host != nil {
 		ownTUN = s.host.Name()
 	}
+	profiles := s.listProfilesLocked(false).Profiles
+	warnings := tailscaleConflictWarnings(ownTUN, s.cfg.Interfaces)
+	warnings = append(warnings, keyExpiryWarnings(profiles, time.Now())...)
 	return controlapi.Status{
 		State:         s.daemonStateLocked().State,
-		Warnings:      tailscaleConflictWarnings(ownTUN, s.cfg.Interfaces),
-		Profiles:      s.listProfilesLocked(false).Profiles,
+		Warnings:      warnings,
+		Profiles:      profiles,
 		IPRoutes:      ipRoutes,
 		ExitNodes:     exitNodes,
 		DNSRoutes:     dnsRoutes,
@@ -673,4 +678,15 @@ func profileNameByID(st state.State, profileID string) string {
 		}
 	}
 	return profileID
+}
+
+// keyExpiryWarnings tells which networks need a new login, and how to do it.
+func keyExpiryWarnings(profiles []controlapi.Profile, now time.Time) []string {
+	var warnings []string
+	for _, p := range profiles {
+		if notice, ok := p.KeyExpiryNotice(now); ok {
+			warnings = append(warnings, fmt.Sprintf("network %q: %s; run \"tsplex profiles renew %s\" to log in again.", p.Name, notice, p.Name))
+		}
+	}
+	return warnings
 }

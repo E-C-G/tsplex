@@ -22,6 +22,7 @@ tsplex profiles enable <name>
 tsplex profiles disable <name>
 tsplex profiles restart <name>
 tsplex profiles inbound <name> <on|off>
+tsplex profiles renew <name>
 tsplex profiles remove <name> [--purge --yes]
 
 tsplex routes list [--available]
