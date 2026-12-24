@@ -5,7 +5,7 @@ the adapter's settings come back after a network change.
 
 .DESCRIPTION
 For CI: it needs an elevated session on a computer without tsplex, and changes
-the loopback adapter and the hosts file. It never contacts Tailscale.
+the loopback adapter and the firewall, which keeps the test off the internet.
 
 .PARAMETER Dir
 Folder with tsplexd.exe, tsplex.exe and wintun.dll.
@@ -25,8 +25,7 @@ $loopback = (Get-NetIPInterface -AddressFamily IPv4 | Where-Object { $_.Interfac
 function Wait-For([string]$What, [scriptblock]$Condition, [int]$Seconds = 30) {
     $deadline = (Get-Date).AddSeconds($Seconds)
     while ((Get-Date) -lt $deadline) {
-        $value = & $Condition
-        if ($value) { Write-Host "ok: $What"; return $value }
+        if (& $Condition) { Write-Host "ok: $What"; return }
         Start-Sleep -Milliseconds 300
     }
     throw "timed out: $What"
@@ -47,11 +46,10 @@ function Get-AdapterSettings {
 
 function Invoke-Tsplex { & "$Dir\tsplex.exe" @args; if ($LASTEXITCODE -ne 0) { throw "tsplex $args failed" } }
 
-$hosts = "$env:SystemRoot\System32\drivers\etc\hosts"
-$hostsBefore = [IO.File]::ReadAllText($hosts)
+$rule = 'tsplex-robustness-test'
 $daemon = $null
 try {
-    [IO.File]::AppendAllText($hosts, "`r`n127.0.0.1 controlplane.tailscale.com`r`n127.0.0.1 log.tailscale.com`r`n")
+    New-NetFirewallRule -DisplayName $rule -Direction Outbound -Action Block -Program "$Dir\tsplexd.exe" | Out-Null
     $daemon = Start-Process "$Dir\tsplexd.exe" -PassThru -NoNewWindow -RedirectStandardError $log `
         -RedirectStandardOutput "$log.out" -ArgumentList '-state', "`"$work\state\state.json`""
     $null = $daemon.Handle
@@ -82,7 +80,7 @@ try {
     if (-not $route) { throw 'no route to remove' }
     $route | Remove-NetRoute -Confirm:$false
     if ((Get-AdapterSettings) -eq $settings) { throw 'the route was not removed' }
-    New-NetIPAddress -InterfaceIndex $loopback -IPAddress 192.0.2.5 -PrefixLength 32 | Out-Null
+    New-NetIPAddress -InterfaceIndex $loopback -IPAddress 192.0.2.5 -PrefixLength 32 -PolicyStore ActiveStore | Out-Null
     Wait-For 'the route is back after a network change' { (Get-AdapterSettings) -eq $settings }
 
     # Losing the adapter's address is a network change by itself.
@@ -99,7 +97,7 @@ catch {
     throw
 }
 finally {
-    [IO.File]::WriteAllText($hosts, $hostsBefore)
+    Remove-NetFirewallRule -DisplayName $rule -ErrorAction SilentlyContinue
     Remove-NetIPAddress -InterfaceIndex $loopback -IPAddress 192.0.2.5 -Confirm:$false -ErrorAction SilentlyContinue
     if ($daemon -and -not $daemon.HasExited) { Stop-Process -Id $daemon.Id -Force }
 }
