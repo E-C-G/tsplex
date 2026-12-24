@@ -13,7 +13,7 @@ jobs:
     if: github.repository == 'maisem/tailmix'
     runs-on: [self-hosted, tailmix-vm]
     container:
-      image: golang:1.27.4
+      image: golang:1.27.5
     steps:
       - uses: actions/checkout@v6
         with:

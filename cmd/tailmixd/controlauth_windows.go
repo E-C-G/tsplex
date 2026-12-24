@@ -6,11 +6,15 @@ import (
 	"context"
 	"net"
 
+	"github.com/maisem/tailmix/operator"
 	"github.com/maisem/tailmix/profilesocket"
 	"golang.org/x/sys/windows"
 )
 
-const mutationDeniedMessage = "tailmix management commands require an Administrator account"
+const (
+	mutationDeniedMessage       = "tailmix management commands require an Administrator account"
+	operatorChangeDeniedMessage = "changing tailmix operators requires an Administrator account"
+)
 
 // controlPeerCredsAvailable is true on Windows: tailmix named pipes expose
 // the client's access token.
@@ -26,7 +30,7 @@ func secureControlSocket(string) error { return nil }
 func removeControlSocket(string) error { return nil }
 
 // controlConnContext marks connections from privileged Windows users with
-// the root UID so that requireRootForMutations admits them.
+// the root UID so that requireOperatorForMutations admits them.
 func controlConnContext(ctx context.Context, conn net.Conn) context.Context {
 	clientConn, ok := conn.(*profilesocket.PipeConn)
 	if !ok {
@@ -40,7 +44,7 @@ func controlConnContext(ctx context.Context, conn net.Conn) context.Context {
 	if !windowsTokenIsPrivileged(token) {
 		return ctx
 	}
-	return context.WithValue(ctx, peerUIDContextKey{}, "0")
+	return context.WithValue(ctx, peerCredsContextKey{}, operator.Creds{UID: 0})
 }
 
 // windowsTokenIsPrivileged reports whether token belongs to LocalSystem or to

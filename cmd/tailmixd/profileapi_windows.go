@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/maisem/tailmix/operator"
 	"tailscale.com/ipn/ipnauth"
 	"tailscale.com/ipn/ipnlocal"
 	"tailscale.com/ipn/localapi"
@@ -68,7 +69,8 @@ func (s *windowsProfileLocalAPIServer) serveHTTP(w http.ResponseWriter, r *http.
 		io.WriteString(w, "This is a tailmix profile LocalAPI.\n")
 		return
 	}
-	privileged := r.Context().Value(peerUIDContextKey{}) == "0"
+	creds, ok := r.Context().Value(peerCredsContextKey{}).(operator.Creds)
+	privileged := ok && creds.UID == 0
 	handler := localapi.NewHandler(localapi.HandlerConfig{
 		Actor:    ipnauth.Self,
 		Backend:  s.backend,

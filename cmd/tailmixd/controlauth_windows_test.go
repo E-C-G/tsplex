@@ -5,19 +5,33 @@ package main
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 
 	"github.com/maisem/tailmix/controlapi"
+	"github.com/maisem/tailmix/operator"
 	"golang.org/x/sys/windows"
 )
+
+type windowsControlTestBackend struct {
+	controlapi.Backend
+}
+
+func (windowsControlTestBackend) ListProfiles(context.Context, bool) (controlapi.Profiles, error) {
+	return controlapi.Profiles{Profiles: []controlapi.Profile{{Name: "work"}}}, nil
+}
+
+func (windowsControlTestBackend) AddProfile(_ context.Context, request controlapi.AddProfileRequest) (controlapi.Profile, error) {
+	return controlapi.Profile{Name: request.Name}, nil
+}
 
 func TestWindowsControlServerAuthorizesMutationsByToken(t *testing.T) {
 	requirePipePrivileges(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	backend := &controlServerTestBackend{}
+	backend := windowsControlTestBackend{}
 	dir := t.TempDir()
-	server, err := startControlServer(ctx, dir, backend)
+	server, err := startControlServer(ctx, dir, new(atomic.Pointer[operator.Set]), backend)
 	if err != nil {
 		t.Fatal(err)
 	}

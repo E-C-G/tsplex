@@ -11,15 +11,19 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/maisem/tailmix/controlapi"
 	tailmixdns "github.com/maisem/tailmix/dns"
 	"github.com/maisem/tailmix/effectiveip"
 	"github.com/maisem/tailmix/hosttun"
+	"github.com/maisem/tailmix/networkplan"
+	"github.com/maisem/tailmix/operator"
 	"github.com/maisem/tailmix/packetmap"
 	tailmixprofile "github.com/maisem/tailmix/profile"
 	"github.com/maisem/tailmix/profilesocket"
@@ -28,7 +32,6 @@ import (
 	"github.com/maisem/tailmix/state"
 	"github.com/maisem/tailmix/tunmux"
 	"github.com/maisem/tailmix/wireguardcfg"
-	"tailscale.com/types/dnstype"
 )
 
 type daemonConfig struct {
@@ -78,21 +81,33 @@ type supervisor struct {
 	updates       chan runtimeUpdate
 	profileAPIs   *profileAPIGroup
 	control       *controlServer
-	ipPolicy      routingpolicy.IPPlan
-	dnsPolicy     routingpolicy.DNSPlan
 	host          hosttun.Host
 	mux           *tunmux.Mux
+	publishedTUN  packetmap.Table
 	dnsService    tailmixdns.Service
-	dnsForwarders []*tailmixdns.Forwarder
-	socksListener net.Listener
-	socksRouter   *socksproxy.DynamicRouter
-	networkErr    chan error
-	reconcileErr  string
-	updateMu      sync.Mutex
-	updateWake    chan struct{}
-	updateRestart chan updateRestart
+	dnsForwarders tailmixdns.Forwarders
+	// planner derives the network outputs; planPending holds outputs whose
+	// last apply failed, and appliedEngines the engines behind the applied
+	// DNS forwarders or SOCKS dialers.
+	planner        networkplan.Planner
+	planPending    networkplan.Changes
+	appliedEngines map[string]tailmixprofile.Engine
+	socksListener  net.Listener
+	socksRouter    *socksproxy.DynamicRouter
+	networkErr     chan error
+	reconcileErr   string
+	updateMu       sync.Mutex
+	updateWake     chan struct{}
+	updateRestart  chan updateRestart
+	eventRevision  uint64
+	eventChanged   chan struct{}
+	eventDigest    [32]byte
 
 	leaseActivity effectiveip.ActivityTracker
+
+	// operators may manage tailmixd without root. It mirrors st.Operators and
+	// is read for every new control and profile LocalAPI connection.
+	operators atomic.Pointer[operator.Set]
 }
 
 func newSupervisor(store *state.JSONStore, st state.State, initial []runtimeProfile, cfg daemonConfig) *supervisor {
@@ -106,7 +121,7 @@ func newSupervisor(store *state.JSONStore, st state.State, initial []runtimeProf
 	s := &supervisor{
 		store:         store,
 		cfg:           cfg,
-		st:            cloneState(st),
+		st:            state.Clone(st),
 		initial:       initialByID,
 		runtimes:      map[string]*managedProfile{},
 		lastErrors:    map[string]string{},
@@ -115,14 +130,15 @@ func newSupervisor(store *state.JSONStore, st state.State, initial []runtimeProf
 		updateWake:    make(chan struct{}, 1),
 		updateRestart: make(chan updateRestart, 1),
 	}
-	s.leaseActivity.SetLeases(leasesFromState(st.Leases))
+	s.leaseActivity.SetLeases(networkplan.LeasesFromState(st.Leases))
+	s.loadOperators(s.st)
 	return s
 }
 
 func (s *supervisor) Run(ctx context.Context) (retErr error) {
 	s.mu.Lock()
 	s.ctx, s.cancel = context.WithCancel(ctx)
-	s.profileAPIs = newProfileAPIGroup(s.ctx, s.cfg.SocketDir, s.cfg.Stderr)
+	s.profileAPIs = newProfileAPIGroup(s.ctx, s.cfg.SocketDir, &s.operators, s.cfg.Stderr)
 	if err := s.startAggregateLocked(); err != nil {
 		s.mu.Unlock()
 		return errors.Join(err, s.close())
@@ -146,7 +162,7 @@ func (s *supervisor) Run(ctx context.Context) (retErr error) {
 		// retry after absent leases finish their grace period.
 		fmt.Fprintln(s.cfg.Stderr, "effective IP pool exhausted; waiting for a reconciliation retry")
 	}
-	control, err := startControlServer(s.ctx, s.cfg.SocketDir, s)
+	control, err := startControlServer(s.ctx, s.cfg.SocketDir, &s.operators, s)
 	if err != nil {
 		s.mu.Unlock()
 		return errors.Join(err, s.close())
@@ -181,19 +197,7 @@ func (s *supervisor) Run(ctx context.Context) (retErr error) {
 			}
 		case update := <-s.updates:
 			s.mu.Lock()
-			if update.err != nil {
-				s.lastErrors[update.profileID] = update.err.Error()
-				fmt.Fprintf(s.cfg.Stderr, "profile %s watcher: %v\n", s.nameForIDLocked(update.profileID), update.err)
-			} else if managed, ok := s.runtimes[update.profileID]; ok {
-				if err := s.reconcileLocked(); err != nil {
-					if engineApplyDegraded(managed.runtime.Engine) {
-						s.lastErrors[update.profileID] = wireGuardApplyDegradedMessage(err)
-					} else {
-						s.lastErrors[update.profileID] = err.Error()
-					}
-					fmt.Fprintf(s.cfg.Stderr, "profile %s reconcile: %v\n", s.nameForIDLocked(update.profileID), err)
-				}
-			}
+			s.observeRuntimeUpdateLocked(update)
 			s.mu.Unlock()
 		case restart := <-s.updateRestart:
 			return &restart
@@ -201,13 +205,38 @@ func (s *supervisor) Run(ctx context.Context) (retErr error) {
 	}
 }
 
+func (s *supervisor) observeRuntimeUpdateLocked(update runtimeUpdate) {
+	revision := s.eventRevision
+	if update.err != nil {
+		s.lastErrors[update.profileID] = update.err.Error()
+		fmt.Fprintf(s.cfg.Stderr, "profile %s watcher: %v\n", s.nameForIDLocked(update.profileID), update.err)
+	} else if managed, ok := s.runtimes[update.profileID]; ok {
+		if err := s.reconcileLocked(); err != nil {
+			if engineApplyDegraded(managed.runtime.Engine) {
+				s.lastErrors[update.profileID] = wireGuardApplyDegradedMessage(err)
+			} else {
+				s.lastErrors[update.profileID] = err.Error()
+			}
+			fmt.Fprintf(s.cfg.Stderr, "profile %s reconcile: %v\n", s.nameForIDLocked(update.profileID), err)
+		}
+	}
+	s.publishEventsLocked()
+	// An engine notification is authoritative even when our aggregate
+	// projection is unchanged. Other read endpoints may expose fields that
+	// are not represented in the cached profile status.
+	if update.err == nil && s.eventRevision == revision {
+		s.invalidateEventsLocked()
+	}
+}
+
 func (s *supervisor) SetDaemonUp(_ context.Context, up bool) (controlapi.DaemonState, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.publishEventsLocked()
 
 	wantDown := !up
 	if s.st.Down != wantDown {
-		before := cloneState(s.st)
+		before := state.Clone(s.st)
 		s.st.Down = wantDown
 		if err := s.store.Save(s.st); err != nil {
 			s.st = before
@@ -299,7 +328,7 @@ func (s *supervisor) startAggregateLocked() error {
 		s.mux.SetActivityTracker(&s.leaseActivity)
 		s.mux.SetLocalPacketHandler(dnsService)
 		go func() {
-			if err := s.mux.Run(s.ctx); err != nil && s.ctx.Err() == nil {
+			if err := s.mux.Run(s.ctx, host); err != nil && s.ctx.Err() == nil {
 				s.networkErr <- fmt.Errorf("TUN multiplexer: %w", err)
 			}
 		}()
@@ -328,6 +357,15 @@ func (s *supervisor) startAggregateLocked() error {
 	return nil
 }
 
+// profileTUNQueuesLocked returns the queue count for a new profile TUN: one
+// per host TUN queue, so the profile engine reads them in parallel.
+func (s *supervisor) profileTUNQueuesLocked() int {
+	if s.mux == nil {
+		return 1
+	}
+	return s.mux.HostQueues()
+}
+
 func (s *supervisor) startProfileLocked(configured state.Profile, authKey, authKeyEnv string) error {
 	return s.startProfileLockedWithWireGuardTransition(configured, authKey, authKeyEnv, false)
 }
@@ -340,7 +378,7 @@ func (s *supervisor) startProfileLockedWithWireGuardTransition(configured state.
 	rp := runtimeProfile{State: configured, AuthKeyEnv: authKeyEnv}
 	var profileTUN *tunmux.ChanTUN
 	if s.cfg.Mode == "tun" {
-		profileTUN = tunmux.NewChanTUN("tailmix-" + dnsLabel(configured.ID))
+		profileTUN = tunmux.NewChanTUN("tailmix-"+dnsLabel(configured.ID), s.profileTUNQueuesLocked())
 		rp.Tun = profileTUN
 	}
 	switch configured.Kind {
@@ -419,16 +457,30 @@ func (s *supervisor) startProfileLockedWithWireGuardTransition(configured state.
 }
 
 func (s *supervisor) watchProfile(ctx context.Context, profileID string, engine tailmixprofile.Engine) {
-	err := engine.WatchUpdates(ctx, func() {
-		select {
-		case s.updates <- runtimeUpdate{profileID: profileID}:
-		default:
+	for {
+		err := engine.WatchUpdates(ctx, func() {
+			select {
+			case s.updates <- runtimeUpdate{profileID: profileID}:
+			case <-ctx.Done():
+			}
+		})
+		if err == nil || ctx.Err() != nil {
+			return
 		}
-	})
-	if err != nil && ctx.Err() == nil {
 		select {
 		case s.updates <- runtimeUpdate{profileID: profileID, err: err}:
-		case <-s.ctx.Done():
+		case <-ctx.Done():
+			return
+		}
+		// Reconnect the event source after failure. This retries only the
+		// watch, never periodic status reads; its initial event refreshes
+		// anything that changed while disconnected.
+		timer := time.NewTimer(time.Second)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
 		}
 	}
 }
@@ -449,6 +501,7 @@ func (s *supervisor) stopProfileLocked(profileID string) error {
 }
 
 func (s *supervisor) reconcileLocked() (err error) {
+	defer s.publishEventsLocked()
 	defer func() {
 		if err != nil {
 			s.reconcileErr = err.Error()
@@ -457,8 +510,6 @@ func (s *supervisor) reconcileLocked() (err error) {
 		}
 	}()
 	observedStatuses := s.statusesLocked()
-	s.ipPolicy = routingpolicy.BuildIP(s.st, observedStatuses)
-	s.dnsPolicy = routingpolicy.BuildDNS(s.st, observedStatuses)
 	if err := s.setRoutePreferencesLocked(); err != nil {
 		return err
 	}
@@ -472,13 +523,36 @@ func (s *supervisor) reconcileLocked() (err error) {
 	if err := s.refreshLeasesLocked(statuses, time.Now()); err != nil {
 		return fmt.Errorf("save effective lease observations: %w", err)
 	}
+	return s.applyPlanLocked(statuses)
+}
 
-	if s.cfg.Mode == "tun" {
-		plan, err := buildTUNPlan(s.st, statuses)
-		if err != nil {
-			return fmt.Errorf("build aggregate TUN plan: %w", err)
+// applyPlanLocked applies only the outputs the planner reports as changed,
+// plus any whose previous apply failed. Status-only updates apply nothing.
+func (s *supervisor) applyPlanLocked(statuses []tailmixprofile.Status) error {
+	plan, changes, err := s.planner.Update(s.st, statuses)
+	if err != nil {
+		return fmt.Errorf("build network plan: %w", err)
+	}
+	// Forwarders and SOCKS dialers reach peers through engines, so a restarted
+	// engine needs new ones even when its status, and therefore the plan, is
+	// unchanged.
+	changes.Mapping = changes.Mapping || s.planPending.Mapping
+	changes.DNS = changes.DNS || s.planPending.DNS || s.enginesChangedLocked()
+	s.planPending = networkplan.Changes{State: s.planPending.State, Mapping: changes.Mapping, DNS: changes.DNS}
+	if s.cfg.Mode == "socks" {
+		// The router holds address, route and name policy plus the dialers.
+		if changes.Mapping || changes.DNS {
+			router, err := socksRouter(plan, statuses, s.runtimes)
+			if err != nil {
+				return err
+			}
+			s.socksRouter.Set(router)
+			s.recordEnginesLocked()
+			s.planPending.Mapping, s.planPending.DNS = false, false
 		}
-		s.leaseActivity.SetLeases(leasesFromState(plan.State.Leases))
+		return s.adoptPlanLocked(plan)
+	}
+	if changes.Mapping {
 		// Publish the fail-closed packet policy before changing host routes.
 		// Removed routes can only be dropped, and newly installed host routes
 		// immediately see their final profile selection.
@@ -486,92 +560,52 @@ func (s *supervisor) reconcileLocked() (err error) {
 		if err := s.host.Configure(plan.HostConfig); err != nil {
 			return fmt.Errorf("configure aggregate TUN: %w", err)
 		}
+		s.publishedTUN = plan.Table
+		s.planPending.Mapping = false
+	}
+	if changes.DNS {
 		if err := s.configureDNSLocked(plan.DNSConfig); err != nil {
 			return fmt.Errorf("configure aggregate DNS: %w", err)
 		}
-		s.st = plan.State
-		s.ipPolicy = plan.IPPolicy
-		s.dnsPolicy = plan.DNSPolicy
-	} else {
-		next := cloneState(s.st)
-		updateProfileMetadata(&next, statuses)
-		if err := ensureHostIPs(&next); err != nil {
-			return err
-		}
-		active, all, err := assignEffectiveIPs(next, statuses)
-		if err != nil {
-			return err
-		}
-		next.Leases = leasesToState(all)
-		profiles := make([]socksproxy.Profile, 0, len(statuses))
-		for _, status := range statuses {
-			managed := s.runtimes[status.ProfileID]
-			if managed == nil {
-				continue
-			}
-			profiles = append(profiles, socksproxy.Profile{
-				ID:             status.ProfileID,
-				MagicDNSSuffix: status.MagicDNSSuffix,
-				Dialer:         tailmixprofile.SOCKSDialer{Engine: managed.runtime.Engine},
-			})
-		}
-		var subnetRoutes []socksproxy.SubnetRoute
-		for _, entry := range s.ipPolicy.Exact {
-			subnetRoutes = append(subnetRoutes, socksproxy.SubnetRoute{
-				Prefix: entry.Prefix, ProfileID: entry.ProfileID, Active: entry.Active, Exact: true,
-			})
-		}
-		for _, entry := range s.ipPolicy.Imported {
-			subnetRoutes = append(subnetRoutes, socksproxy.SubnetRoute{
-				Prefix: entry.Prefix, ProfileID: entry.ProfileID, Active: entry.Active,
-			})
-		}
-		if exitProfileID := activeExitProfile(s.st, statuses); exitProfileID != "" {
-			subnetRoutes = append(subnetRoutes,
-				socksproxy.SubnetRoute{
-					Prefix:    netip.PrefixFrom(netip.IPv4Unspecified(), 0),
-					ProfileID: exitProfileID, Active: true,
-				},
-				socksproxy.SubnetRoute{
-					Prefix:    netip.PrefixFrom(netip.IPv6Unspecified(), 0),
-					ProfileID: exitProfileID, Active: true,
-				},
-			)
-		}
-		var domainRoutes []socksproxy.DomainRoute
-		for _, entry := range s.dnsPolicy.Exact {
-			domainRoutes = append(domainRoutes, socksproxy.DomainRoute{
-				Suffix: entry.Domain, ProfileID: entry.ProfileID, Active: entry.Active, Exact: true,
-			})
-		}
-		for _, entry := range s.dnsPolicy.Imported {
-			domainRoutes = append(domainRoutes, socksproxy.DomainRoute{
-				Suffix: entry.Domain, ProfileID: entry.ProfileID, Active: entry.Active,
-			})
-		}
-		for _, entry := range s.dnsPolicy.Automatic {
-			domainRoutes = append(domainRoutes, socksproxy.DomainRoute{
-				Suffix: entry.Domain, ProfileID: entry.ProfileID, Active: entry.Active, Automatic: true,
-			})
-		}
-		if exitProfileID := activeExitProfile(s.st, statuses); exitProfileID != "" {
-			domainRoutes = append(domainRoutes, socksproxy.DomainRoute{
-				Suffix: ".", ProfileID: exitProfileID, Active: true, Automatic: true,
-			})
-		}
-		router, err := socksproxy.NewRouterWithPolicies(profiles, active, subnetRoutes, domainRoutes)
-		if err != nil {
-			return err
-		}
-		s.leaseActivity.SetLeases(leasesFromState(next.Leases))
-		s.socksRouter.Set(router)
-		s.st = next
+		s.recordEnginesLocked()
+		s.planPending.DNS = false
 	}
-	s.leaseActivity.SetLeases(leasesFromState(s.st.Leases))
-	if err := s.store.Save(s.st); err != nil {
-		return fmt.Errorf("save reconciled state: %w", err)
+	return s.adoptPlanLocked(plan)
+}
+
+func (s *supervisor) adoptPlanLocked(plan networkplan.Plan) error {
+	if !s.st.Equal(plan.State) {
+		// Plans share memory with the planner, and s.st is edited in place.
+		s.st = state.Clone(plan.State)
+		s.leaseActivity.SetLeases(networkplan.LeasesFromState(s.st.Leases))
+		s.planPending.State = true
+	}
+	if s.planPending.State {
+		if err := s.store.Save(s.st); err != nil {
+			return fmt.Errorf("save reconciled state: %w", err)
+		}
+		s.planPending.State = false
 	}
 	return nil
+}
+
+func (s *supervisor) recordEnginesLocked() {
+	s.appliedEngines = make(map[string]tailmixprofile.Engine, len(s.runtimes))
+	for id, managed := range s.runtimes {
+		s.appliedEngines[id] = managed.runtime.Engine
+	}
+}
+
+func (s *supervisor) enginesChangedLocked() bool {
+	if len(s.appliedEngines) != len(s.runtimes) {
+		return true
+	}
+	for id, managed := range s.runtimes {
+		if s.appliedEngines[id] != managed.runtime.Engine {
+			return true
+		}
+	}
+	return false
 }
 
 func usableStatuses(statuses []tailmixprofile.Status) []tailmixprofile.Status {
@@ -675,64 +709,6 @@ func (s *supervisor) setExitNodePreferencesLocked(statuses []tailmixprofile.Stat
 	return nil
 }
 
-func (s *supervisor) configureDNSLocked(cfg tailmixdns.LiveConfig) error {
-	nextForwarders := make([]*tailmixdns.Forwarder, 0, len(cfg.Routes))
-	names := tailmixdns.NewMagicDNSNames(cfg.Domains, cfg.Records)
-	for i := range cfg.Routes {
-		if cfg.Routes[i].ProfileDNS {
-			managed := s.runtimes[cfg.Routes[i].ProfileID]
-			if managed == nil {
-				closeForwarders(nextForwarders)
-				return fmt.Errorf("DNS route %q selected unavailable profile %q", cfg.Routes[i].Suffix, cfg.Routes[i].ProfileID)
-			}
-			queryer, ok := managed.runtime.Engine.(tailmixdns.ProfileDNSQueryer)
-			if !ok {
-				closeForwarders(nextForwarders)
-				return fmt.Errorf("profile %q does not expose its effective DNS resolver", s.nameForIDLocked(cfg.Routes[i].ProfileID))
-			}
-			forwarder, err := tailmixdns.StartProfileDNSForwarder(s.ctx, queryer, names)
-			if err != nil {
-				closeForwarders(nextForwarders)
-				return fmt.Errorf("start profile %q effective DNS forwarder: %w", s.nameForIDLocked(cfg.Routes[i].ProfileID), err)
-			}
-			nextForwarders = append(nextForwarders, forwarder)
-			cfg.Routes[i].Resolvers = []*dnstype.Resolver{forwarder.Resolver()}
-			continue
-		}
-		if len(cfg.Routes[i].Resolvers) == 0 {
-			continue
-		}
-		managed := s.runtimes[cfg.Routes[i].ProfileID]
-		if managed == nil {
-			closeForwarders(nextForwarders)
-			return fmt.Errorf("DNS route %q selected unavailable profile %q", cfg.Routes[i].Suffix, cfg.Routes[i].ProfileID)
-		}
-		forwarder, err := tailmixdns.StartForwarder(s.ctx, managed.runtime.Engine, cfg.Routes[i].Resolvers, names)
-		if err != nil {
-			closeForwarders(nextForwarders)
-			return fmt.Errorf("start profile %q DNS forwarder: %w", s.nameForIDLocked(cfg.Routes[i].ProfileID), err)
-		}
-		nextForwarders = append(nextForwarders, forwarder)
-		cfg.Routes[i].Resolvers = []*dnstype.Resolver{forwarder.Resolver()}
-	}
-	if err := s.dnsService.ConfigureFull(cfg); err != nil {
-		closeForwarders(nextForwarders)
-		return err
-	}
-	old := s.dnsForwarders
-	s.dnsForwarders = nextForwarders
-	for _, forwarder := range old {
-		forwarder.Retire()
-	}
-	return nil
-}
-
-func closeForwarders(forwarders []*tailmixdns.Forwarder) {
-	for _, forwarder := range forwarders {
-		_ = forwarder.Close()
-	}
-}
-
 func (s *supervisor) close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -747,8 +723,7 @@ func (s *supervisor) close() error {
 	for id := range s.runtimes {
 		_ = s.stopProfileLocked(id)
 	}
-	closeForwarders(s.dnsForwarders)
-	s.dnsForwarders = nil
+	_ = s.dnsForwarders.Close()
 	if s.dnsService != nil {
 		_ = s.dnsService.Close()
 		s.dnsService = nil
@@ -787,25 +762,6 @@ func profileName(configured state.Profile) string {
 	return configured.ID
 }
 
-func cloneState(st state.State) state.State {
-	st.Profiles = append([]state.Profile(nil), st.Profiles...)
-	for i := range st.Profiles {
-		if st.Profiles[i].WireGuard != nil {
-			cfg := st.Profiles[i].WireGuard.Clone()
-			st.Profiles[i].WireGuard = &cfg
-		}
-	}
-	st.Leases = append([]state.EffectiveLease(nil), st.Leases...)
-	st.IPRouteBindings = append([]state.IPRouteBinding(nil), st.IPRouteBindings...)
-	st.DNSRouteBindings = append([]state.DNSRouteBinding(nil), st.DNSRouteBindings...)
-	st.SearchDomains = append([]string(nil), st.SearchDomains...)
-	if st.ExitNode != nil {
-		exitNode := *st.ExitNode
-		st.ExitNode = &exitNode
-	}
-	return st
-}
-
 func randomOpaque(prefix string, byteCount int) (string, error) {
 	buffer := make([]byte, byteCount)
 	if _, err := rand.Read(buffer); err != nil {
@@ -825,20 +781,6 @@ func (s *supervisor) configuredByNameLocked(name string) (*state.Profile, error)
 		}
 	}
 	return nil, controlapi.NewError("profile_not_found", "profile %q not found", name)
-}
-
-func validProfileName(name string) bool {
-	if name == "" || len(name) > 64 {
-		return false
-	}
-	for i, r := range name {
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') ||
-			(i > 0 && (r == '-' || r == '_' || r == '.')) {
-			continue
-		}
-		return false
-	}
-	return true
 }
 
 func (s *supervisor) projectProfileLocked(configured state.Profile) controlapi.Profile {
@@ -904,7 +846,7 @@ func (s *supervisor) projectProfileLocked(configured state.Profile) controlapi.P
 				ProfileID:   configured.ID,
 				ProfileName: result.Name,
 				Source:      available.Source,
-				Resolvers:   resolverResourcesForAPI(available.Resolvers),
+				Resolvers:   routingpolicy.ResolverResources(available.Resolvers),
 			})
 		}
 		for _, domain := range status.SearchDomains {
@@ -925,21 +867,6 @@ func (s *supervisor) projectProfileLocked(configured state.Profile) controlapi.P
 		}
 	}
 	return result
-}
-
-func resolverResourcesForAPI(resolvers []*dnstype.Resolver) []controlapi.DNSResolver {
-	out := make([]controlapi.DNSResolver, 0, len(resolvers))
-	for _, resolver := range resolvers {
-		if resolver == nil {
-			continue
-		}
-		out = append(out, controlapi.DNSResolver{
-			Addr:                resolver.Addr,
-			BootstrapResolution: append([]netip.Addr(nil), resolver.BootstrapResolution...),
-			UseWithExitNode:     resolver.UseWithExitNode,
-		})
-	}
-	return out
 }
 
 func (s *supervisor) ListProfiles(_ context.Context, all bool) (controlapi.Profiles, error) {
@@ -973,12 +900,13 @@ func (s *supervisor) GetProfile(_ context.Context, name string) (controlapi.Prof
 func (s *supervisor) AddProfile(_ context.Context, request controlapi.AddProfileRequest) (controlapi.Profile, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.publishEventsLocked()
 	if err := s.requireDaemonUpLocked(); err != nil {
 		return controlapi.Profile{}, err
 	}
-	before := cloneState(s.st)
+	before := state.Clone(s.st)
 	request.Name = strings.TrimSpace(request.Name)
-	if !validProfileName(request.Name) {
+	if !state.ValidProfileName(request.Name) {
 		return controlapi.Profile{}, controlapi.NewError("invalid_request", "invalid profile name %q", request.Name)
 	}
 	if existing, err := s.configuredByNameLocked(request.Name); err == nil {
@@ -1041,10 +969,11 @@ func (s *supervisor) AddProfile(_ context.Context, request controlapi.AddProfile
 func (s *supervisor) PatchProfile(_ context.Context, name string, request controlapi.PatchProfileRequest) (controlapi.Profile, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.publishEventsLocked()
 	if err := s.requireDaemonUpLocked(); err != nil {
 		return controlapi.Profile{}, err
 	}
-	before := cloneState(s.st)
+	before := state.Clone(s.st)
 	configured, err := s.configuredByNameLocked(name)
 	if err != nil {
 		return controlapi.Profile{}, err
@@ -1052,7 +981,7 @@ func (s *supervisor) PatchProfile(_ context.Context, name string, request contro
 	restart := false
 	if request.Name != nil {
 		nextName := strings.TrimSpace(*request.Name)
-		if !validProfileName(nextName) {
+		if !state.ValidProfileName(nextName) {
 			return controlapi.Profile{}, controlapi.NewError("invalid_request", "invalid profile name %q", nextName)
 		}
 		if other, findErr := s.configuredByNameLocked(nextName); findErr == nil && other.ID != configured.ID {
@@ -1096,10 +1025,11 @@ func (s *supervisor) PatchProfile(_ context.Context, name string, request contro
 func (s *supervisor) SetProfileEnabled(_ context.Context, name string, enabled bool) (controlapi.Profile, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.publishEventsLocked()
 	if err := s.requireDaemonUpLocked(); err != nil {
 		return controlapi.Profile{}, err
 	}
-	before := cloneState(s.st)
+	before := state.Clone(s.st)
 	configured, err := s.configuredByNameLocked(name)
 	if err != nil {
 		return controlapi.Profile{}, err
@@ -1136,6 +1066,7 @@ func (s *supervisor) SetProfileEnabled(_ context.Context, name string, enabled b
 func (s *supervisor) RestartProfile(_ context.Context, name string) (controlapi.Profile, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.publishEventsLocked()
 	if err := s.requireDaemonUpLocked(); err != nil {
 		return controlapi.Profile{}, err
 	}
@@ -1162,10 +1093,11 @@ func (s *supervisor) RestartProfile(_ context.Context, name string) (controlapi.
 func (s *supervisor) RemoveProfile(_ context.Context, name string, purge bool) (controlapi.Profile, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.publishEventsLocked()
 	if err := s.requireDaemonUpLocked(); err != nil {
 		return controlapi.Profile{}, err
 	}
-	before := cloneState(s.st)
+	before := state.Clone(s.st)
 	configured, err := s.configuredByNameLocked(name)
 	if err != nil {
 		return controlapi.Profile{}, err
@@ -1202,7 +1134,7 @@ func (s *supervisor) RemoveProfile(_ context.Context, name string, purge bool) (
 	}
 	id := configured.ID
 	s.st.Profiles = deleteProfile(s.st.Profiles, id)
-	s.st.Leases = deleteProfileLeases(s.st.Leases, id)
+	s.st.Leases = slices.DeleteFunc(s.st.Leases, func(value state.EffectiveLease) bool { return value.ProfileID == id })
 	delete(s.lastErrors, id)
 	if err := s.store.Save(s.st); err != nil {
 		return result, controlapi.NewError("purge_failed", "save purged profile state: %v", err)
@@ -1289,14 +1221,65 @@ func deleteProfile(profiles []state.Profile, profileID string) []state.Profile {
 	return out
 }
 
-func deleteProfileLeases(leases []state.EffectiveLease, profileID string) []state.EffectiveLease {
-	out := leases[:0]
-	for _, lease := range leases {
-		if lease.ProfileID != profileID {
-			out = append(out, lease)
+func (s *supervisor) configureDNSLocked(cfg tailmixdns.LiveConfig) error {
+	return s.dnsForwarders.Configure(s.ctx, cfg, func(id string) tailmixdns.ProfileDialer {
+		if managed := s.runtimes[id]; managed != nil {
+			return managed.runtime.Engine
 		}
-	}
-	return out
+		return nil
+	}, s.dnsService.ConfigureFull)
 }
 
-var _ controlapi.Backend = (*supervisor)(nil)
+// socksRouter builds the SOCKS view of a plan: the same addresses, routes and
+// names the TUN mode installs, dialed through each profile's engine.
+func socksRouter(plan networkplan.Plan, statuses []tailmixprofile.Status, runtimes map[string]*managedProfile) (*socksproxy.Router, error) {
+	profiles := make([]socksproxy.Profile, 0, len(statuses))
+	for _, status := range statuses {
+		managed := runtimes[status.ProfileID]
+		if managed == nil {
+			continue
+		}
+		profiles = append(profiles, socksproxy.Profile{
+			ID:             status.ProfileID,
+			MagicDNSSuffix: status.MagicDNSSuffix,
+			Dialer:         tailmixprofile.SOCKSDialer{Engine: managed.runtime.Engine},
+		})
+	}
+	var subnetRoutes []socksproxy.SubnetRoute
+	for _, entry := range plan.IPPolicy.Exact {
+		subnetRoutes = append(subnetRoutes, socksproxy.SubnetRoute{
+			Prefix: entry.Prefix, ProfileID: entry.ProfileID, Active: entry.Active, Exact: true,
+		})
+	}
+	for _, entry := range plan.IPPolicy.Imported {
+		subnetRoutes = append(subnetRoutes, socksproxy.SubnetRoute{
+			Prefix: entry.Prefix, ProfileID: entry.ProfileID, Active: entry.Active,
+		})
+	}
+	var domainRoutes []socksproxy.DomainRoute
+	for _, entry := range plan.DNSPolicy.Exact {
+		domainRoutes = append(domainRoutes, socksproxy.DomainRoute{
+			Suffix: entry.Domain, ProfileID: entry.ProfileID, Active: entry.Active, Exact: true,
+		})
+	}
+	for _, entry := range plan.DNSPolicy.Imported {
+		domainRoutes = append(domainRoutes, socksproxy.DomainRoute{
+			Suffix: entry.Domain, ProfileID: entry.ProfileID, Active: entry.Active,
+		})
+	}
+	for _, entry := range plan.DNSPolicy.Automatic {
+		domainRoutes = append(domainRoutes, socksproxy.DomainRoute{
+			Suffix: entry.Domain, ProfileID: entry.ProfileID, Active: entry.Active, Automatic: true,
+		})
+	}
+	if exitProfileID := networkplan.ActiveExitProfile(plan.State, statuses); exitProfileID != "" {
+		subnetRoutes = append(subnetRoutes,
+			socksproxy.SubnetRoute{Prefix: netip.PrefixFrom(netip.IPv4Unspecified(), 0), ProfileID: exitProfileID, Active: true},
+			socksproxy.SubnetRoute{Prefix: netip.PrefixFrom(netip.IPv6Unspecified(), 0), ProfileID: exitProfileID, Active: true},
+		)
+		domainRoutes = append(domainRoutes, socksproxy.DomainRoute{
+			Suffix: ".", ProfileID: exitProfileID, Active: true, Automatic: true,
+		})
+	}
+	return socksproxy.NewRouterWithPolicies(profiles, plan.ActiveLeases, subnetRoutes, domainRoutes)
+}

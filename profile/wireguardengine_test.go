@@ -145,7 +145,7 @@ func TestWireGuardConfigDiffRotationAndAddressFamilies(t *testing.T) {
 		Addresses: []netip.Addr{netip.MustParseAddr("100.64.0.1")},
 		Peers:     []wireguardcfg.Peer{{Name: "peer", PublicKey: oldPublic, Addresses: []netip.Addr{netip.MustParseAddr("100.64.0.2")}, ExitNode: true}},
 	}
-	newCfg := cloneWGConfig(oldCfg)
+	newCfg := oldCfg.Clone()
 	newCfg.Peers[0].PublicKey = newPublic
 	ip := netip.MustParseAddr("100.64.0.2")
 	uapi := diffWGConfig(oldCfg, wireguardcfg.Secrets{}, ip, newCfg, wireguardcfg.Secrets{}, ip)
@@ -259,6 +259,23 @@ func TestWireGuardEngineLivePeerChurn(t *testing.T) {
 				t.Fatalf("step %d: expected peer missing", step)
 			}
 		}
+	}
+}
+
+func TestWireGuardEngineSendsFromEveryTUNQueue(t *testing.T) {
+	nodes := newWireGuardBenchmarkNodes(t, newWGTestFabric(), 2)
+	startWireGuardBenchmarkEngines(t, nodes[:])
+	source, destination := nodes[0], nodes[1]
+	pkt := wireGuardBenchmarkPacket(source.canonicalIP, destination.canonicalIP, 64, 0)
+	// The mux puts each host queue's flows on the matching profile queue.
+	if err := source.profileTUN.InjectOutbound(1, pkt); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-destination.profileTUN.Inbound():
+		got.Release()
+	case <-time.After(5 * time.Second):
+		t.Fatal("packet on the second profile TUN queue was not sent")
 	}
 }
 
@@ -431,7 +448,7 @@ func newFilteredWireGuardEngineWithStart(t *testing.T, permissions []string, shi
 	cfg.PacketFilter = wireguardcfg.PacketFilter{Grants: []wireguardcfg.Grant{{
 		Src: []string{"peer:server"}, Dst: []string{"self"}, IP: permissions,
 	}}}
-	raw := tunmux.NewChanTUN("filter-test")
+	raw := tunmux.NewChanTUN("filter-test", 1)
 	binds := bindtest.NewChannelBinds()
 	e := NewWireGuardEngine(WireGuardEngineConfig{
 		ProfileID: "wg-profile", Config: cfg, Secrets: wireguardcfg.Secrets{PrivateKey: &private},

@@ -19,6 +19,9 @@ type UpdateState struct {
 	State            string `json:"state,omitempty"`
 	LastChecked      string `json:"lastChecked,omitempty"`
 	LastError        string `json:"lastError,omitempty"`
+	// InstallID is a random identifier sent only with update checks so the
+	// update server can place this installation in a gradual rollout.
+	InstallID string `json:"installId,omitempty"`
 }
 
 type State struct {
@@ -34,7 +37,10 @@ type State struct {
 	DNSRouteBindings []DNSRouteBinding `json:"dnsRouteBindings,omitempty"`
 	SearchDomains    []string          `json:"searchDomains,omitempty"`
 	ExitNode         *ExitNode         `json:"exitNode,omitempty"`
-	Updates          UpdateState       `json:"updates,omitempty"`
+	// Operators are the specs of users and groups that may manage tailmixd
+	// without root, in the syntax accepted by operator.Parse.
+	Operators []string    `json:"operators,omitempty"`
+	Updates   UpdateState `json:"updates,omitempty"`
 }
 
 type Profile struct {

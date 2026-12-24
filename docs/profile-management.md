@@ -639,15 +639,32 @@ must never edit the state JSON directly.
 
 Local read requests use the normal local socket access policy, so commands such
 as `tailmix status` and the various `list` commands do not require root.
-Mutations require the connecting UID to be root. The server checks peer
-credentials rather than relying on filesystem mode alone. On platforms without
-Unix peer credentials, the socket remains owner-only. A future daemon-wide
-operator setting can widen mutation access without changing the API.
+Mutations require root or an operator. The operator list is kept in daemon
+state and changed through `/v1/operators`, which only root may change. Each
+entry is a user name, or `uid:N`, `gid:N` or `group:NAME` for a user ID, a
+group ID or a group. Names are checked when an entry is added, and an unknown
+one is rejected. Changes apply to the next connection on the control socket
+and on every profile LocalAPI socket, without a restart. If a stored entry no
+longer resolves when the daemon starts, for example because the user was
+deleted, the daemon logs its position, ignores it and keeps it in state. The
+server checks peer
+credentials rather than relying on filesystem mode alone. On macOS a group
+matches the connecting process's own group list, so a new membership counts
+after the user logs in again; on Linux supplementary groups come from the user
+database. On platforms without Unix peer credentials, the socket remains
+owner-only.
+
+Operators also get full access to each profile's LocalAPI socket, so
+`tailmix ts -p <profile> ...` works without sudo. Tailscale's own operator
+pref names only one user, so tailmixd serves operator connections itself and
+passes every other connection, including root, to Tailscale's server
+unchanged.
 
 ### Endpoints
 
 ```text
 GET    /v1/version
+GET    /v1/events
 
 GET    /v1/profiles
 POST   /v1/profiles
@@ -678,7 +695,21 @@ GET    /v1/dns/search-domains
 PUT    /v1/dns/search-domains
 PATCH  /v1/dns/search-domains
 DELETE /v1/dns/search-domains
+
+GET    /v1/operators
+PUT    /v1/operators
+PATCH  /v1/operators
+DELETE /v1/operators
 ```
+
+The operator endpoints return `{"operators": [...]}`. `PUT` takes
+`{"operators": [...]}`, `PATCH` takes `{"add": [...], "remove": [...]}`, and
+`DELETE` clears the list. Entries keep their spelling and duplicates are
+dropped.
+
+`/v1/events` is a read-only SSE invalidation stream, not a JSON snapshot.
+See [Control API invalidations](control-events.md) for its revision-only
+contract and reconnection semantics.
 
 Mutations are serialized by the daemon lifecycle loop. A response is sent only
 after the desired state has been persisted and the corresponding live
@@ -1093,7 +1124,6 @@ Auth key material is never added to `state.State`.
 - Add `profiles rename`.
 - Add guarded `remove --purge`.
 - Deprecate routine use of startup `--profile` flags.
-- Add a daemon-wide operator policy if non-root mutation is required.
 
 ## Validation
 
@@ -1177,3 +1207,24 @@ The final validation target is:
 ```text
 go test -race ./...
 ```
+
+## Read-only peer targets
+
+`GET /v1/profiles/by-id/{profileID}/peers` lists currently mapped peers with
+`nodeId`, `dnsName`, `online`, `supportsSSH`, and `effectiveAddresses`. The
+response includes `profileId`. IDs, rather than profile names, scope these
+reads. `supportsSSH` means the peer advertises SSH host keys, not that a
+particular user is authorized to connect.
+
+`GET /v1/profiles/by-id/{profileID}/peers/{nodeID}/ssh` returns only
+`{profileId,nodeId,address,hostKeys}`. The address is an allocated effective
+address verified against the successfully published exact TUN mapping; IPv4
+is preferred when both families are installed. Host keys come from the peer's
+public Tailscale status. No connection is made to discover keys, and there is
+no canonical-address fallback or allocation on read.
+
+Targets are unavailable for disabled, removed, non-running, or unsupported
+profiles, in SOCKS-only mode, after failed reconciliation, or without a
+current peer, advertised keys, and installed mapping. Retained leases alone
+do not make departed peers available. Callers must verify the SSH server
+against the returned advertised keys and fail closed if none match.

@@ -7,11 +7,14 @@ import (
 	"net"
 	"os"
 
-	"github.com/tailscale/peercred"
+	"github.com/maisem/tailmix/operator"
 	"tailscale.com/safesocket"
 )
 
-const mutationDeniedMessage = "tailmix management commands require root"
+const (
+	mutationDeniedMessage       = "tailmix management commands require root or an operator"
+	operatorChangeDeniedMessage = "changing tailmix operators requires root"
+)
 
 func controlPeerCredsAvailable() bool { return safesocket.PlatformUsesPeerCreds() }
 
@@ -28,13 +31,9 @@ func secureControlSocket(path string) error {
 func removeControlSocket(path string) error { return os.Remove(path) }
 
 func controlConnContext(ctx context.Context, conn net.Conn) context.Context {
-	creds, err := peercred.Get(conn)
+	creds, err := operator.PeerCreds(conn)
 	if err != nil {
 		return ctx
 	}
-	uid, ok := creds.UserID()
-	if !ok {
-		return ctx
-	}
-	return context.WithValue(ctx, peerUIDContextKey{}, uid)
+	return context.WithValue(ctx, peerCredsContextKey{}, creds)
 }

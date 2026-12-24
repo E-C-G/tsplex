@@ -1,3 +1,9 @@
+> **tsplex** starts from [tailmix](https://github.com/maisem/tailmix) by Maisem Ali
+> and its [Windows port](https://github.com/ojkaas/tailmix) by Olaf van der Kaa,
+> both under the BSD 3-Clause license; their history is kept in this repository.
+> No tsplex release exists yet: binaries, service names and links below are still
+> those of tailmix.
+
 # tailmix
 
 tailmix connects one Mac or Linux machine to multiple Tailscale tailnets at the
@@ -65,7 +71,8 @@ Inc.
    curl -fsSL https://tailmix.net/install.sh | sudo sh
    ```
 
-   This serves `install.sh` from the latest GitHub release. To read it first,
+   This serves `install.sh` from the GitHub release tailmix.net currently rolls
+   out, pinned to install that release. To read it first,
    run `curl -fLO https://tailmix.net/install.sh`, then `sudo sh install.sh`.
 
 3. Log in to your first tailnet and open the link it prints:
@@ -183,14 +190,28 @@ without restarting other profiles.
 
 ## Updates
 
-Installs from `install.sh` update themselves: they check stable GitHub releases
-daily, verify release checksums, and restart the daemon.
+Installs from `install.sh` update themselves. About daily, the daemon asks
+`https://tailmix.net/api/update` which release to run. tailmix.net rolls new
+releases out gradually and can pause or roll them back; when it names a
+release, the daemon downloads it from GitHub, verifies its checksum, and
+restarts. If tailmix.net is unreachable, nothing is installed.
+
+Each check sends the running tailmix version, a random installation ID
+created on the first check and kept in the daemon state, whether you started
+the check (`update check` or `update apply`), and Tailscale's host
+information for this machine, such as OS and version, hostname, CPU
+architecture, Go and Tailscale versions, distribution, and container or cloud
+environment. tailmix.net keeps the latest of these per installation ID and
+does not store IP addresses. Nothing is sent when automatic updates are
+disabled, except by an explicit `update check` or `update apply`.
 
 ```sh
 tailmix update status
 sudo tailmix update apply
 sudo tailmix update disable           # or: enable
 ```
+
+`update disable` stops automatic updates and the check-ins; it is the opt-out.
 
 Homebrew installs from source are updated by Homebrew instead. Windows
 installs do not update themselves; rerun `install.ps1` from a newer release.
@@ -213,6 +234,7 @@ For PowerShell, run
 - [Linux guide](docs/linux-install.md)
 - [Windows guide: install, tray app, coexistence](docs/windows.md)
 - [Command reference: profiles, routes, exit nodes, DNS](docs/profile-management.md)
+- [Control API event stream](docs/control-events.md)
 - [Raw WireGuard profiles](docs/wireguard.md)
 - [Architecture](docs/architecture.md)
 - [Development](DEVELOPMENT.md)

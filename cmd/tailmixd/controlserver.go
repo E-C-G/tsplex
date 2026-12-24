@@ -9,12 +9,14 @@ import (
 	"net/http"
 	"os"
 	"sync"
+	"sync/atomic"
 
 	"github.com/maisem/tailmix/controlapi"
+	"github.com/maisem/tailmix/operator"
 	"github.com/maisem/tailmix/profilesocket"
 )
 
-type peerUIDContextKey struct{}
+type peerCredsContextKey struct{}
 
 type controlServer struct {
 	path      string
@@ -25,7 +27,7 @@ type controlServer struct {
 	closeErr  error
 }
 
-func startControlServer(ctx context.Context, socketDir string, backend controlapi.Backend) (*controlServer, error) {
+func startControlServer(ctx context.Context, socketDir string, operators *atomic.Pointer[operator.Set], backend controlapi.Backend) (*controlServer, error) {
 	path := profilesocket.ControlPath(socketDir)
 	listener, err := profilesocket.Listen(path)
 	if err != nil {
@@ -38,7 +40,7 @@ func startControlServer(ctx context.Context, socketDir string, backend controlap
 	handler := controlapi.Handler(backend)
 	httpServer := &http.Server{Handler: handler}
 	if controlPeerCredsAvailable() {
-		httpServer.Handler = requireRootForMutations(handler)
+		httpServer.Handler = requireOperatorForMutations(operators, handler)
 		httpServer.ConnContext = controlConnContext
 	}
 	server := &controlServer{
@@ -61,18 +63,29 @@ func startControlServer(ctx context.Context, socketDir string, backend controlap
 	return server, nil
 }
 
-func requireRootForMutations(next http.Handler) http.Handler {
+// requireOperatorForMutations lets anyone read and only root or a configured
+// operator change anything. Only root may change the operator list, so an
+// operator cannot add others or remove the ones root configured.
+func requireOperatorForMutations(operators *atomic.Pointer[operator.Set], next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
 			next.ServeHTTP(w, r)
 			return
 		}
-		uid, _ := r.Context().Value(peerUIDContextKey{}).(string)
-		if uid != "0" {
+		creds, ok := r.Context().Value(peerCredsContextKey{}).(operator.Creds)
+		var denied string
+		switch {
+		case r.URL.Path == controlapi.OperatorsPath:
+			if !ok || creds.UID != 0 {
+				denied = operatorChangeDeniedMessage
+			}
+		case !ok || !operators.Load().Allows(creds):
+			denied = mutationDeniedMessage
+		}
+		if denied != "" {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusForbidden)
-			_ = json.NewEncoder(w).Encode(controlapi.NewError(
-				"permission_denied", mutationDeniedMessage))
+			_ = json.NewEncoder(w).Encode(controlapi.NewError("permission_denied", "%s", denied))
 			return
 		}
 		next.ServeHTTP(w, r)

@@ -19,7 +19,7 @@ import (
 	"tailscale.com/types/logger"
 )
 
-func interfaceIndex(iface *winipcfg.IPAdapterAddresses) uint32 {
+func interfaceIndex(iface *winipcfg.MibIfRow2) uint32 {
 	if iface == nil {
 		// The zero ifidx means "unspecified". If we end up passing zero
 		// to bindSocket*(), it unsets the binding and lets the socket
@@ -27,7 +27,7 @@ func interfaceIndex(iface *winipcfg.IPAdapterAddresses) uint32 {
 		// default route we can use.
 		return 0
 	}
-	return iface.IfIndex
+	return iface.InterfaceIndex
 }
 
 func defaultInterfaceIndex(family winipcfg.AddressFamily) (uint32, error) {

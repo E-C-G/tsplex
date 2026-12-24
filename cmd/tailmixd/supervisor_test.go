@@ -6,8 +6,10 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -65,7 +67,7 @@ func newLifecycleTestSupervisor(t *testing.T, st state.State) *supervisor {
 	})
 	s.ctx = ctx
 	s.cancel = cancel
-	s.profileAPIs = newProfileAPIGroup(ctx, dir, io.Discard)
+	s.profileAPIs = newProfileAPIGroup(ctx, dir, &s.operators, io.Discard)
 	s.socksRouter = socksproxy.NewDynamicRouter(router)
 	return s
 }
@@ -320,10 +322,17 @@ func TestSupervisorCloseReportsHostCleanupError(t *testing.T) {
 
 type lifecycleDNSService struct {
 	tailmixdns.Service
-	err error
+	err      error
+	resolver string
 }
 
-func (s *lifecycleDNSService) ConfigureFull(tailmixdns.LiveConfig) error { return s.err }
+func (s *lifecycleDNSService) ConfigureFull(cfg tailmixdns.LiveConfig) error {
+	if s.err != nil {
+		return s.err
+	}
+	s.resolver = cfg.Routes[0].Resolvers[0].Addr
+	return nil
+}
 
 type lifecycleDNSEngine struct {
 	lifecycleEngine
@@ -363,9 +372,9 @@ func TestSupervisorDNSReplacementDrainsAcrossMultipleUpdates(t *testing.T) {
 	if err := configure(); err != nil {
 		t.Fatal(err)
 	}
-	old := s.dnsForwarders[0]
-	defer old.Close()
-	conn, err := net.Dial("udp", old.Resolver().Addr)
+	defer s.dnsForwarders.Close()
+	old := service.resolver
+	conn, err := net.Dial("udp", old)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -388,7 +397,7 @@ func TestSupervisorDNSReplacementDrainsAcrossMultipleUpdates(t *testing.T) {
 	if err := configure(); err == nil {
 		t.Fatal("configuration unexpectedly succeeded")
 	}
-	if s.dnsForwarders[0] != old {
+	if service.resolver != old {
 		t.Fatal("failed configure replaced the active forwarder")
 	}
 	service.err = nil
@@ -396,7 +405,6 @@ func TestSupervisorDNSReplacementDrainsAcrossMultipleUpdates(t *testing.T) {
 		if err := configure(); err != nil {
 			t.Fatal(err)
 		}
-		defer s.dnsForwarders[0].Close()
 	}
 	close(release)
 	wire := make([]byte, 65535)
@@ -410,5 +418,46 @@ func TestSupervisorDNSReplacementDrainsAcrossMultipleUpdates(t *testing.T) {
 	}
 	if msg.Header.ID != 42 || msg.Header.RCode != dnsmessage.RCodeSuccess || !msg.Header.Response {
 		t.Fatalf("drained reply = %+v", msg)
+	}
+}
+
+type dialRecordingEngine struct {
+	lifecycleEngine
+	dialed []string
+}
+
+func (e *dialRecordingEngine) Dial(_ context.Context, _, addr string) (net.Conn, error) {
+	e.dialed = append(e.dialed, addr)
+	return nil, net.ErrClosed
+}
+
+// A restarted engine reports the same status, so the plan does not change, but
+// SOCKS connections must dial through the new engine.
+func TestSupervisorSOCKSDialsThroughReplacedEngine(t *testing.T) {
+	s := newLifecycleTestSupervisor(t, lifecycleTestState())
+	status := tailmixprofile.Status{
+		ProfileID: "p_work", BackendState: "Running", SelfNodeID: "self",
+		SelfIPs: []netip.Addr{netip.MustParseAddr("100.64.0.1")},
+		Peers:   []tailmixprofile.PeerStatus{{NodeID: "peer", TailscaleIPs: []netip.Addr{netip.MustParseAddr("100.64.0.2")}}},
+	}
+	old := &dialRecordingEngine{lifecycleEngine: lifecycleEngine{status: status}}
+	s.runtimes["p_work"] = &managedProfile{runtime: runtimeProfile{Engine: old}}
+	if err := s.reconcileLocked(); err != nil {
+		t.Fatal(err)
+	}
+	replacement := &dialRecordingEngine{lifecycleEngine: lifecycleEngine{status: status}}
+	s.runtimes["p_work"] = &managedProfile{runtime: runtimeProfile{Engine: replacement}}
+	if err := s.reconcileLocked(); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.st.Leases) != 1 {
+		t.Fatalf("leases = %+v, want one", s.st.Leases)
+	}
+	target := netip.AddrPortFrom(s.st.Leases[0].EffectiveIP, 80).String()
+	if _, err := s.socksRouter.Dial(t.Context(), "tcp", target); err == nil {
+		t.Fatal("dial unexpectedly succeeded")
+	}
+	if len(old.dialed) != 0 || !slices.Equal(replacement.dialed, []string{"100.64.0.2:80"}) {
+		t.Fatalf("old engine dialed %q, replacement dialed %q", old.dialed, replacement.dialed)
 	}
 }

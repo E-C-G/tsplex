@@ -15,7 +15,7 @@ import (
 )
 
 func TestTSNetEngineAcceptsProvidedTunBeforeStart(t *testing.T) {
-	tun := tunmux.NewChanTUN("profile-work")
+	tun := tunmux.NewChanTUN("profile-work", 1)
 	engine := NewTSNetEngine(TSNetConfig{
 		ProfileID: "work",
 		Alias:     "work",
@@ -188,5 +188,27 @@ func TestTSNetEngineDNSContextBoundsSharedCapacity(t *testing.T) {
 	}
 	if len(engine.dnsSlots) != 16 {
 		t.Fatalf("timed-out callers released active backend slots: %d", len(engine.dnsSlots))
+	}
+}
+
+func TestProfileStatusChangedIncludesExitAvailabilityEvents(t *testing.T) {
+	offline := false
+	needsLogin := ipn.NeedsLogin
+	now := time.Now()
+	for _, test := range []struct {
+		name   string
+		notify ipn.Notify
+		want   bool
+	}{
+		{"offline patch", ipn.Notify{PeerChangedPatch: []*tailcfg.PeerChange{{Online: &offline}}}, true},
+		{"profile no longer running", ipn.Notify{State: &needsLogin}, true},
+		{"login URL", ipn.Notify{BrowseToURL: new(string)}, true},
+		{"last seen only", ipn.Notify{PeerChangedPatch: []*tailcfg.PeerChange{{LastSeen: &now}}}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := profileStatusChanged(test.notify); got != test.want {
+				t.Fatalf("changed=%v, want %v", got, test.want)
+			}
+		})
 	}
 }
