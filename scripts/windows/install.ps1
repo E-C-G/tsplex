@@ -197,7 +197,10 @@ $script:restoreTailmixOnFailure = $false
 
 if (-not $NoTray) {
     $tray = Join-Path $installDir 'tsplex-tray.exe'
-    Set-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'tsplex-tray' -Value "`"$tray`""
+    # A new Windows account may not have this key yet.
+    $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    if (-not (Test-Path $run)) { New-Item -Path $run | Out-Null }
+    Set-ItemProperty -Path $run -Name 'tsplex-tray' -Value "`"$tray`""
     # Launch through Explorer so the tray runs unelevated, as the signed-in user.
     Start-Process -FilePath 'explorer.exe' -ArgumentList "`"$tray`""
 }
