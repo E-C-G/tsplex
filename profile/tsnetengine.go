@@ -1,6 +1,7 @@
 package profile
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net"
@@ -282,9 +283,12 @@ func projectTSNetStatus(cfg TSNetConfig, st *ipnstate.Status, prefs ipn.PrefsVie
 		exitNodeID = string(prefs.ExitNodeID())
 	}
 	var dnsRoutes []DNSRouteStatus
+	var dnsRecords []DNSRecordStatus
 	var searchDomains []string
 	var services []ServiceStatus
 	if nm != nil {
+		dnsRecords = extraDNSRecords(nm.DNS.ExtraRecords)
+		dnsRoutes = append(dnsRoutes, extraRecordRoutes(dnsRecords, suffix)...)
 		services = serviceStatuses(nm.Services(), suffix)
 		if suffix != "" && nm.DNS.Proxied {
 			dnsRoutes = append(dnsRoutes, DNSRouteStatus{Domain: normalizeDNSRoute(suffix), Source: "magicdns"})
@@ -341,6 +345,7 @@ func projectTSNetStatus(cfg TSNetConfig, st *ipnstate.Status, prefs ipn.PrefsVie
 		KeyExpiry:       keyExpiry,
 		Peers:           peers,
 		Services:        services,
+		DNSRecords:      dnsRecords,
 		PeerCount:       len(peers),
 		ShieldsUp:       shieldsUp,
 		AvailableRoutes: availableRoutes,
@@ -465,4 +470,41 @@ func nodeIDString(stable tailcfg.StableNodeID, numeric tailcfg.NodeID) string {
 		return numeric.String()
 	}
 	return ""
+}
+
+// extraDNSRecords returns the usable address records, sorted.
+func extraDNSRecords(extra []tailcfg.DNSRecord) []DNSRecordStatus {
+	var records []DNSRecordStatus
+	for _, record := range extra {
+		if record.Type != "" && record.Type != "A" && record.Type != "AAAA" {
+			continue
+		}
+		name := normalizeDNSRoute(record.Name)
+		addr, err := netip.ParseAddr(record.Value)
+		if err != nil || name == "" || name == "." {
+			continue
+		}
+		records = append(records, DNSRecordStatus{Name: name, Addr: addr.Unmap()})
+	}
+	slices.SortFunc(records, func(a, b DNSRecordStatus) int {
+		return cmp.Or(strings.Compare(a.Name, b.Name), a.Addr.Compare(b.Addr))
+	})
+	return slices.Compact(records)
+}
+
+// extraRecordRoutes offers the records outside the network's own suffix as DNS
+// routes: like any other domain, they are used only once the user accepts them.
+func extraRecordRoutes(records []DNSRecordStatus, suffix string) []DNSRouteStatus {
+	var routes []DNSRouteStatus
+	suffix = normalizeDNSRoute(suffix)
+	for i, record := range records {
+		if i > 0 && records[i-1].Name == record.Name {
+			continue
+		}
+		if suffix != "" && (record.Name == suffix || strings.HasSuffix(record.Name, "."+suffix)) {
+			continue
+		}
+		routes = append(routes, DNSRouteStatus{Domain: record.Name, Source: "extra-record"})
+	}
+	return routes
 }

@@ -319,6 +319,23 @@ func DNSLiveConfig(st state.State, statuses []tailmixprofile.Status, leases []ef
 		}
 		byKey[lease.NodeKey] = lease.EffectiveIP
 	}
+	devices := make(map[string]map[netip.Addr]netip.Addr, len(statuses))
+	for _, ps := range statuses {
+		known := make(map[netip.Addr]netip.Addr, len(ps.SelfIPs)+len(ps.Peers))
+		for _, target := range reachableTargets(ps) {
+			for _, canonical := range target.IPs {
+				if effective, ok := byKey[effectiveip.NodeKey{ProfileID: ps.ProfileID, NodeID: target.ID, CanonicalIP: canonical}]; ok {
+					known[canonical] = effective
+				}
+			}
+		}
+		for _, canonical := range ps.SelfIPs {
+			if effective := NATIPFor(st, canonical); effective.IsValid() {
+				known[canonical] = effective
+			}
+		}
+		devices[ps.ProfileID] = known
+	}
 	suffixByProfile := map[string]string{}
 	type candidateRecord struct {
 		record tailmixdns.Record
@@ -381,6 +398,33 @@ func DNSLiveConfig(st state.State, statuses []tailmixprofile.Status, leases []ef
 			continue
 		}
 		sharedByName[name] = append(sharedByName[name], candidate)
+	}
+	// The names that administrators add are served only in domains that the
+	// policy gives to their network: its own suffix, and those the user accepted.
+	for _, ps := range statuses {
+		if ps.MagicDNSSuffix == "" {
+			continue
+		}
+		for _, extra := range ps.DNSRecords {
+			entry, matched := policy.Resolve(routingpolicy.NormalizeDomain(extra.Name))
+			if !matched || !entry.Active || entry.ProfileID != ps.ProfileID {
+				continue
+			}
+			addr, isDevice := devices[ps.ProfileID][extra.Addr]
+			if !isDevice {
+				if tsaddr.IsTailscaleIP(extra.Addr) {
+					// No node of this network has it, and another network's
+					// node could.
+					continue
+				}
+				addr = extra.Addr
+			}
+			record := tailmixdns.Record{ProfileID: ps.ProfileID, Name: extra.Name, EffectiveIP: addr}
+			if !slices.Contains(records, record) {
+				records = append(records, record)
+			}
+			domainOwners[ps.ProfileID] = true
+		}
 	}
 	routeBySuffix := map[string]tailmixdns.Route{}
 	addPolicyRoute := func(entry routingpolicy.DNSEntry) {
@@ -460,6 +504,7 @@ func DNSLiveConfig(st state.State, statuses []tailmixprofile.Status, leases []ef
 		Records:       records,
 		Routes:        routes,
 		SearchDomains: searchDomains,
+		Devices:       devices,
 	}, nil
 }
 

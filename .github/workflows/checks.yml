@@ -127,3 +127,14 @@ jobs:
       # GitHub-hosted runners are elevated, so named-pipe tests run too.
       - run: go test ./...
       - run: go build -ldflags "-H windowsgui" -o tailmix-tray.exe ./cmd/tailmix-tray
+      - name: Test the real adapter, processes and network changes
+        shell: pwsh
+        run: |
+          curl.exe -fsSL -o wintun.zip https://www.wintun.net/builds/wintun-0.14.1.zip
+          if ((Get-FileHash wintun.zip).Hash -ne '07C256185D6EE3652E09FA55C0B673E2624B565E02C4B9091C79CA7D2F24EF51') { throw 'wrong wintun.zip' }
+          Expand-Archive wintun.zip e2e
+          go build -o e2e/bin/ ./cmd/tailmixd ./cmd/tailmix
+          Move-Item e2e/bin/tailmixd.exe e2e/bin/tsplexd.exe
+          Move-Item e2e/bin/tailmix.exe e2e/bin/tsplex.exe
+          Copy-Item e2e/wintun/bin/amd64/wintun.dll e2e/bin/
+          ./scripts/windows/robustness_test.ps1 -Dir e2e/bin

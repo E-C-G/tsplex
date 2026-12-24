@@ -211,12 +211,16 @@ Rules:
 - Addresses returned by split DNS follow ordinary host IP routing. A
   destination that must traverse a tailnet needs a separate IP route policy;
   DNS bindings do not create application or app-connector routes.
-- tailmix never rewrites an address in a forwarded answer. An address does
-  not say which tailnet it belongs to: the same Tailscale address can name
-  different nodes in different tailnets, or something outside any tailnet.
-  A record that points at a node's tailnet address is therefore not
-  reachable through tailmix. Point the name at the node's MagicDNS name with
-  a CNAME instead.
+- An address alone does not say which tailnet it belongs to: the same Tailscale
+  address can name different nodes in different tailnets. The profile whose
+  resolver answered does. tailmix therefore replaces an address in a forwarded
+  answer only when a node of that same profile has it, and leaves every other
+  address alone.
+- Extra DNS records from the control server are served like node names, but
+  never for another profile's domain or for a domain the user did not accept.
+  A record outside the profile's MagicDNS suffix is offered as a DNS route.
+  A record that points at a Tailscale address no node of the profile has is
+  left out.
 - A name does identify its tailnet and node. When a forwarded A or AAAA
   answer's CNAME chain ends at a MagicDNS name tailmix serves, tailmix keeps
   the chain and answers that name itself with the node's effective IPs,

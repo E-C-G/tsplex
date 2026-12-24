@@ -209,6 +209,11 @@ unless the test process is elevated.
 - **DNS.** tsplex writes its own NRPT rules, records them under
   `HKLM\SOFTWARE\tsplex`, and sets DNS only on its own adapter. It honours
   group-policy NRPT like the official client.
+- **Processes.** One `tsplexd.exe` is the service; each Tailscale network adds
+  another one. If one of them stops, only its network is interrupted, and the
+  service starts it again within seconds.
+- **Network changes.** After a resume or a Wi-Fi switch, tsplex checks its
+  addresses, routes and DNS rules and restores what Windows dropped.
 - **Control.** The daemon and each tailnet's LocalAPI listen on named pipes
   owned by Administrators. Local users may connect but cannot add pipe
   instances, and tsplex clients refuse any pipe with another owner, so a

@@ -58,9 +58,8 @@ type Forwarder struct {
 	querySlots chan struct{}
 }
 
-// StartForwarder sends queries to resolvers through dialer. Answers whose
-// CNAME chain ends at a name in names are finished with tailmix's MagicDNS
-// records; names may be nil.
+// StartForwarder sends queries to resolvers through dialer. names replaces the
+// node addresses in their answers with effective IPs; it may be nil.
 func StartForwarder(ctx context.Context, dialer ProfileDialer, resolvers []*dnstype.Resolver, names *MagicDNSNames) (*Forwarder, error) {
 	if dialer == nil {
 		return nil, errors.New("profile DNS forwarder requires a dialer")
@@ -130,7 +129,7 @@ func forwarderRetryPort() int {
 	return forwarderRetryPortMin + rand.IntN(forwarderRetryPortMax-forwarderRetryPortMin+1)
 }
 
-// SetNames replaces the MagicDNS names used to finish CNAME answers. Forwarders
+// SetNames replaces the MagicDNS names used to rewrite answers. Forwarders
 // outlive reconciles, while names follow peers and their effective IPs.
 func (f *Forwarder) SetNames(names *MagicDNSNames) { f.names.Store(names) }
 
@@ -313,7 +312,7 @@ func (f *Forwarder) answer(network string, query []byte) []byte {
 	defer cancel()
 	response, err := f.exchange(ctx, network, query)
 	if err == nil {
-		response, err = f.names.Load().finishCNAME(response)
+		response, err = f.names.Load().rewrite(response)
 	}
 	if err == nil {
 		return response

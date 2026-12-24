@@ -47,6 +47,10 @@ func TestPlannerMatchesBuild(t *testing.T) {
 		{"bootstrap", func() {
 			statuses[0].DNSRoutes[0].Resolvers[0].BootstrapResolution = []netip.Addr{netip.MustParseAddr("192.0.2.55")}
 		}},
+		{"dns-record", func() {
+			statuses[0].DNSRecords = []tailmixprofile.DNSRecordStatus{{Name: "wiki.new.home.test", Addr: netip.MustParseAddr("192.0.2.80")}}
+		}},
+		{"dns-record-address", func() { statuses[0].DNSRecords[0].Addr = statuses[0].Peers[0].TailscaleIPs[0] }},
 		{"search", func() { statuses[0].SearchDomains = []string{"corp.test"} }},
 		{"exit", func() {
 			st.ExitNode = &state.ExitNode{ProfileID: "home", NodeID: statuses[0].Peers[0].NodeID}

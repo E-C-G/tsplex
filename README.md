@@ -25,6 +25,11 @@ Windows comes first; no release exists yet. See the
 - **Encrypted keys on Windows**, with DPAPI.
 - **Stricter separation.** A network's exit node cannot pose as a device of
   another network.
+- **One process per network.** A network that fails or is stopped by its control
+  server no longer takes the others down, and restarts by itself.
+- **Key expiry warnings**, with a renewal that keeps the network connected.
+- **Names that point at a device's address** work, including Headscale's
+  `extra_records`.
 - **No update server.** tsplex never contacts tailmix.net.
 
 ## Windows port: what changed
@@ -165,8 +170,8 @@ sudo tsplex dns routes set -p work --accept-all=true   # or accept all of work's
 ## Overlapping addresses
 
 Two tailnets can use the same `100.x` address. tsplex gives every node and
-Tailscale Service a stable local address from `100.127.0.0/16` (and
-`fd6d:6e65:7400::/56` for IPv6), and rewrites packets as they enter and leave
+Tailscale Service a stable local address from `100.126.0.0/16` (and
+`fd74:7370:6c78::/56` for IPv6), and rewrites packets as they enter and leave
 each tailnet. MagicDNS names resolve to these local addresses, so connect by
 name. Inside each tailnet, your machine still uses its own Tailscale address,
 so ACLs work as usual.

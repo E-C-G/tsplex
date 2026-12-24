@@ -16,7 +16,8 @@ func (s Status) Equal(other Status) bool {
 		slices.Equal(s.SelfIPs, other.SelfIPs) && slices.EqualFunc(s.Peers, other.Peers, PeerStatus.Equal) &&
 		slices.EqualFunc(s.Services, other.Services, ServiceStatus.Equal) &&
 		slices.Equal(s.AvailableRoutes, other.AvailableRoutes) &&
-		slices.EqualFunc(s.DNSRoutes, other.DNSRoutes, DNSRouteStatus.Equal) && slices.Equal(s.SearchDomains, other.SearchDomains)
+		slices.EqualFunc(s.DNSRoutes, other.DNSRoutes, DNSRouteStatus.Equal) && slices.Equal(s.SearchDomains, other.SearchDomains) &&
+		slices.Equal(s.DNSRecords, other.DNSRecords) && s.KeyExpiry.Equal(other.KeyExpiry)
 }
 
 // Equal reports whether p and other describe the same peer.

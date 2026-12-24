@@ -44,6 +44,7 @@ type Status struct {
 	ShieldsUp       bool
 	AvailableRoutes []RouteStatus
 	DNSRoutes       []DNSRouteStatus
+	DNSRecords      []DNSRecordStatus
 	SearchDomains   []string
 	RouteAll        bool
 	ExitNodeID      string
@@ -92,6 +93,13 @@ type DNSRouteStatus struct {
 	Domain    string
 	Source    string
 	Resolvers []*dnstype.Resolver
+}
+
+// DNSRecordStatus is a name that the network's administrator defined, beyond
+// those of its nodes. Addr can be a node's canonical IP or any other address.
+type DNSRecordStatus struct {
+	Name string
+	Addr netip.Addr
 }
 
 type RoutePreferenceController interface {
