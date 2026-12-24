@@ -70,7 +70,7 @@ SectionEnd
 Section "-install"
   ; $PLUGINSDIR is a new folder that only administrators can write to.
   SetOutPath "$PLUGINSDIR\files"
-  File /r "${STAGE}/*.*"
+  File /r "${STAGE}\*.*"
   StrCpy $0 ""
   ${IfNot} ${SectionIsSelected} ${SecTray}
     StrCpy $0 "$0 -NoTray"
