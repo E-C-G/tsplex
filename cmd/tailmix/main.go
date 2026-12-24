@@ -449,6 +449,29 @@ func runProfiles(ctx context.Context, client managementClient, args []string, de
 		}
 		fmt.Fprintf(deps.stdout, "Profile %q renamed to %q.\n", args[1], result.Name)
 		return nil
+	case "inbound":
+		rest := args[1:]
+		jsonOutput, err := takeBool(&rest, "--json")
+		if err != nil {
+			return err
+		}
+		if len(rest) != 2 || (rest[1] != "on" && rest[1] != "off") {
+			return usageError{"usage: tsplex profiles inbound <profile> <on|off> [--json]"}
+		}
+		allow := rest[1] == "on"
+		result, err := client.PatchProfile(ctx, rest[0], controlapi.PatchProfileRequest{AllowInbound: &allow})
+		if err != nil {
+			return err
+		}
+		if jsonOutput {
+			return writeJSON(deps.stdout, result)
+		}
+		if allow {
+			fmt.Fprintf(deps.stdout, "Devices of %q can now connect to this computer, as far as the network's access rules allow.\n", result.Name)
+		} else {
+			fmt.Fprintf(deps.stdout, "Devices of %q can no longer connect to this computer. Your own connections keep working.\n", result.Name)
+		}
+		return nil
 	case "enable", "disable", "restart":
 		rest := args[1:]
 		jsonOutput, err := takeBool(&rest, "--json")
@@ -1323,6 +1346,13 @@ func statusHasSearchDomains(domains controlapi.SearchDomains) bool {
 		len(domains.Waiting) > 0 || domains.ReconcileError != ""
 }
 
+func openClosed(open bool) string {
+	if open {
+		return "open"
+	}
+	return "closed"
+}
+
 func writeProfile(w io.Writer, profile controlapi.Profile) {
 	table := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 	rows := [][2]string{
@@ -1338,6 +1368,7 @@ func writeProfile(w io.Writer, profile controlapi.Profile) {
 		{"Self DNS", profile.SelfDNSName},
 		{"Accept all routes", yesNo(profile.AcceptAllRoutes)},
 		{"Accept all DNS routes", yesNo(profile.AcceptAllDNSRoutes)},
+		{"Incoming connections", openClosed(!profile.ShieldsUp)},
 		{"LocalAPI socket", profile.LocalAPISocket},
 		{"Error", profile.LastError},
 	}
@@ -1650,9 +1681,8 @@ const updateHelp = `Usage:
   tsplex update check [--json]
   tsplex update apply [--json]
 
-Automatic updates are enabled by default. Check asks tsplex.net which
-release this machine should run; apply installs it immediately, even before
-a gradual rollout reaches this machine. Disable stops the daily check-ins.
+tsplex has no update server yet, so automatic updates are off. Install a newer
+version over this one to upgrade.
 `
 
 const statusHelp = `Usage:
@@ -1672,6 +1702,7 @@ const profilesHelp = `Usage:
   tsplex profiles enable <profile> [--json]
   tsplex profiles disable <profile> [--json]
   tsplex profiles restart <profile> [--json]
+  tsplex profiles inbound <profile> <on|off> [--json]
   tsplex profiles remove <profile> [--purge --yes] [--json]
 
 Add options:
@@ -1680,6 +1711,10 @@ Add options:
   --auth-key-file <path|->
   --disabled
   --json
+
+Inbound sets whether devices of a Tailscale profile may connect to this
+computer. It is off by default, and replaces the --shields-up flag of the
+tailscale commands. Connections you open yourself always work.
 `
 
 const routesHelp = `Usage:

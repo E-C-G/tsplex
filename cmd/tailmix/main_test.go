@@ -20,6 +20,7 @@ import (
 )
 
 type fakeManagementClient struct {
+	patched          controlapi.PatchProfileRequest
 	profile          controlapi.Profile
 	profileName      string
 	status           controlapi.Status
@@ -75,7 +76,8 @@ func (f *fakeManagementClient) AddProfile(_ context.Context, request controlapi.
 	f.added = append(f.added, request)
 	return f.profile, nil
 }
-func (f *fakeManagementClient) PatchProfile(context.Context, string, controlapi.PatchProfileRequest) (controlapi.Profile, error) {
+func (f *fakeManagementClient) PatchProfile(_ context.Context, name string, request controlapi.PatchProfileRequest) (controlapi.Profile, error) {
+	f.profileName, f.patched = name, request
 	return f.profile, nil
 }
 func (f *fakeManagementClient) ProfileAction(context.Context, string, string) (controlapi.Profile, error) {
@@ -1243,5 +1245,36 @@ func TestStatusShowsDaemonWarnings(t *testing.T) {
 	writeStatus(&out, controlapi.Status{State: "up", Warnings: []string{warning}})
 	if !strings.Contains(out.String(), warning) {
 		t.Fatalf("status output omits daemon warning:\n%s", out.String())
+	}
+}
+
+func TestProfilesInbound(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want bool
+		code int
+	}{
+		{[]string{"work", "on"}, true, 0},
+		{[]string{"work", "off"}, false, 0},
+		{[]string{"work", "maybe"}, false, 2},
+		{[]string{"work"}, false, 2},
+	} {
+		client := &fakeManagementClient{profile: controlapi.Profile{Name: "work"}}
+		var stdout, stderr bytes.Buffer
+		code := runWithDependencies(context.Background(), append([]string{"profiles", "inbound"}, tc.args...),
+			testDependencies(client, &stdout, &stderr, nil))
+		if code != tc.code {
+			t.Errorf("%q: exit = %d, stderr = %q", tc.args, code, stderr.String())
+			continue
+		}
+		if code != 0 {
+			if client.patched.AllowInbound != nil {
+				t.Errorf("%q: changed the profile", tc.args)
+			}
+			continue
+		}
+		if got := client.patched.AllowInbound; client.profileName != "work" || got == nil || *got != tc.want {
+			t.Errorf("%q: patched %q with %v", tc.args, client.profileName, got)
+		}
 	}
 }

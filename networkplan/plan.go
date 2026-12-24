@@ -650,6 +650,10 @@ func configRoutes(st state.State, statuses []tailmixprofile.Status, table packet
 		return packetmap.Table{}, hosttun.Config{}, errors.New("host IPv4 NAT address is unavailable")
 	}
 	hostCfg.LocalAddrs = append(hostCfg.LocalAddrs, netip.PrefixFrom(st.NATIP, st.NATIP.BitLen()))
+	table.HostAddrs = append(serviceIPs, st.NATIP)
+	if st.NATIPv6.IsValid() {
+		table.HostAddrs = append(table.HostAddrs, st.NATIPv6)
+	}
 	needsIPv6 := false
 	for key := range table.Sources {
 		if key.IPv6 {

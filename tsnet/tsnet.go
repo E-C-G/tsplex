@@ -180,6 +180,7 @@ import (
 	"tailscale.com/util/clientmetric"
 	"tailscale.com/util/mak"
 	"tailscale.com/util/set"
+	"tailscale.com/util/syspolicy/policyclient"
 	"tailscale.com/util/testenv"
 	"tailscale.com/wgengine"
 	"tailscale.com/wgengine/netstack"
@@ -207,6 +208,11 @@ type Server struct {
 	// See tailscale.com/ipn/store for supported stores.
 	//
 	Store ipn.StateStore
+
+	// PolicyClient, if non-nil, answers this node's system policy lookups.
+	// Unlike preferences, policies cannot be changed through the LocalAPI.
+	// If nil, the policies of the operating system apply.
+	PolicyClient policyclient.Client
 
 	// Hostname is the hostname to present to the control server.
 	// If empty, the binary name is used.
@@ -818,6 +824,9 @@ func (s *Server) start() (reterr error) {
 
 	sys := tsd.NewSystem()
 	s.sys = sys
+	if s.PolicyClient != nil {
+		sys.Set(s.PolicyClient)
+	}
 	s.netMon, err = netmon.New(sys.Bus.Get(), tsLogf)
 	if err != nil {
 		return err

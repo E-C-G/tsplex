@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 
 	"github.com/gaissmai/bart"
 	"tailscale.com/net/packet"
@@ -37,6 +38,9 @@ type Table struct {
 	ExitRoutes     *bart.Table[SubnetRoute]
 	Sources        map[SourceKey]Source
 	InboundPeers   map[string]*bart.Table[netip.Addr]
+	// HostAddrs are the addresses this computer owns on the shared TUN,
+	// including its DNS service.
+	HostAddrs []netip.Addr
 }
 
 type Route struct {
@@ -117,6 +121,9 @@ func (m *Mapper) Inbound(profileID string, pkt []byte) ([]byte, error) {
 			return pkt, nil
 		}
 	}
+	if m.isLocalAlias(p.Src.Addr()) {
+		return nil, fmt.Errorf("source from profile %q is an address of another network or of this host", profileID)
+	}
 	route, err := m.inboundSubnetRoute(p.Src.Addr())
 	if err != nil {
 		return nil, err
@@ -128,6 +135,22 @@ func (m *Mapper) Inbound(profileID string, pkt []byte) ([]byte, error) {
 	// host owns on the shared TUN.
 	checksum.UpdateDstAddr(&p, src.HostIP)
 	return pkt, nil
+}
+
+// isLocalAlias reports whether ip only has a meaning on this computer: the
+// local address of a peer, or one of the host's own. Peers are translated to
+// their local address on the way in, so one arriving from a network is forged.
+// Without this check a network's exit node, which may send from any address,
+// could pose as a device of another network.
+func (m *Mapper) isLocalAlias(ip netip.Addr) bool {
+	if slices.Contains(m.table.HostAddrs, ip) {
+		return true
+	}
+	if m.table.Destinations == nil {
+		return false
+	}
+	_, ok := m.table.Destinations.Lookup(ip)
+	return ok
 }
 
 func (m *Mapper) outboundDestination(ip netip.Addr) (Destination, bool, error) {

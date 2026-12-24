@@ -20,6 +20,11 @@ Windows comes first; no release exists yet. See the
   installed on one computer. Do not enroll tsplex by copying tailmix's state
   while tailmix runs; use the
   [import](docs/windows.md#coming-from-tailmix) instead.
+- **Closed by default.** Devices of a network cannot connect to this computer
+  until you allow that network: `tsplex profiles inbound <profile> on`.
+- **Encrypted keys on Windows**, with DPAPI.
+- **Stricter separation.** A network's exit node cannot pose as a device of
+  another network.
 - **No update server.** tsplex never contacts tailmix.net.
 
 ## Windows port: what changed

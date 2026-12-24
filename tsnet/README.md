@@ -36,6 +36,9 @@ preference is kept, and a new node leaves it empty so Tailscale reports the
 OS hostname. tailmix never sets `Server.Hostname`; users rename a profile's
 node with `tailmix ts set --hostname`.
 
+`Server.PolicyClient` supplies the node's system policies. tsplex uses it to
+refuse incoming connections unless a profile allows them.
+
 `Server.DisableAuthKeyEnv` lets profile managers opt out of the upstream
 `TS_AUTHKEY` and `TS_AUTH_KEY` fallback while retaining explicit auth-key
 login. tailmix enables this for every managed profile so ambient process

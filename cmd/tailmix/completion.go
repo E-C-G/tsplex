@@ -293,7 +293,7 @@ func completeValue(ctx context.Context, socketDir string, kind completionValueKi
 		var candidates []completionCandidate
 		for _, value := range []string{"off", "on"} {
 			if strings.HasPrefix(value, prefix) {
-				candidates = append(candidates, completionCandidate{value, "shields-up state"})
+				candidates = append(candidates, completionCandidate{value, "state"})
 			}
 		}
 		return candidates, cobra.ShellCompDirectiveNoFileComp
@@ -360,6 +360,7 @@ func completionCommandTree() *completionCommand {
 			leaf("enable", "Enable a profile", []completionFlag{jsonFlag()}, completionProfile),
 			leaf("disable", "Disable a profile", []completionFlag{jsonFlag()}, completionProfile),
 			leaf("restart", "Restart a profile", []completionFlag{jsonFlag()}, completionProfile),
+			leaf("inbound", "Allow or refuse incoming connections", []completionFlag{jsonFlag()}, completionProfile, completionOnOff),
 			leaf("remove", "Remove a profile", []completionFlag{
 				flag("Delete retained identity and bindings", completionNoValue, "--purge"),
 				flag("Confirm a purge without prompting", completionNoValue, "--yes"), jsonFlag(),

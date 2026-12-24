@@ -299,6 +299,9 @@ Rules:
 - Inbound node traffic can arrive through any active profile.
 - Each profile presents its own device identity to its tailnet.
 - Policy enforcement remains inbound on the receiving side.
+- Tailscale profiles refuse inbound traffic unless the profile allows it
+  (`allowInbound`). The engine enforces this as a system policy, which `ts login`
+  and `ts set --shields-up` cannot change.
 - Shields-up is respected per profile.
 - Enabling shields-up for one profile blocks inbound from that profile only.
 - Shields-up for one profile does not block inbound from another profile.

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/netip"
@@ -459,5 +460,56 @@ func TestSupervisorSOCKSDialsThroughReplacedEngine(t *testing.T) {
 	}
 	if len(old.dialed) != 0 || !slices.Equal(replacement.dialed, []string{"100.64.0.2:80"}) {
 		t.Fatalf("old engine dialed %q, replacement dialed %q", old.dialed, replacement.dialed)
+	}
+}
+
+// inboundEngine records how incoming connections are switched, and whether
+// the choice was already saved at that moment.
+type inboundEngine struct {
+	lifecycleEngine
+	saved func() bool
+	log   []string
+}
+
+func (e *inboundEngine) SetAllowInbound(allow bool) {
+	e.log = append(e.log, fmt.Sprintf("allow=%v saved=%v", allow, e.saved()))
+}
+
+func TestPatchProfileInbound(t *testing.T) {
+	s := newLifecycleTestSupervisor(t, state.State{
+		SyntheticPool: "100.127.0.0/24", SyntheticPoolV6: "fd6d:6e65:7400::/56",
+		Profiles: []state.Profile{{ID: "p_work", Name: "work"}, wireGuardFilterTestProfile(t)},
+	})
+	persisted := func() bool {
+		st, err := s.store.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st.Profiles[slices.IndexFunc(st.Profiles, func(p state.Profile) bool { return p.ID == "p_work" })].AllowInbound
+	}
+	engine := &inboundEngine{lifecycleEngine: lifecycleEngine{status: tailmixprofile.Status{ProfileID: "p_work", BackendState: "NeedsLogin"}}, saved: persisted}
+	s.runtimes["p_work"] = &managedProfile{runtime: runtimeProfile{State: s.st.Profiles[0], Engine: engine}, cancel: func() {}}
+
+	if p, err := s.GetProfile(t.Context(), "work"); err != nil || p.AllowInbound {
+		t.Fatalf("new profile = %+v, %v; want it closed", p, err)
+	}
+	for _, allow := range []bool{true, false} {
+		p, err := s.PatchProfile(t.Context(), "work", controlapi.PatchProfileRequest{AllowInbound: &allow})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.AllowInbound != allow || persisted() != allow {
+			t.Fatalf("allow %v: profile says %v, saved %v", allow, p.AllowInbound, persisted())
+		}
+	}
+	// Opened only once saved, and closed before the save: "saved" is still
+	// the open state then.
+	if want := []string{"allow=true saved=true", "allow=false saved=true"}; !slices.Equal(engine.log, want) {
+		t.Errorf("engine calls = %q, want %q", engine.log, want)
+	}
+
+	allow := true
+	if _, err := s.PatchProfile(t.Context(), "lab", controlapi.PatchProfileRequest{AllowInbound: &allow}); err == nil {
+		t.Error("opened a WireGuard profile, which has grants instead")
 	}
 }

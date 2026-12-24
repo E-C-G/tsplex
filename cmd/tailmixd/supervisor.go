@@ -797,7 +797,8 @@ func (s *supervisor) projectProfileLocked(configured state.Profile) controlapi.P
 		Removed:            configured.Removed,
 		AcceptAllRoutes:    configured.AcceptAllRoutes,
 		AcceptAllDNSRoutes: configured.AcceptAllDNSRoutes,
-		ShieldsUp:          configured.Kind == state.ProfileKindWireGuard && configured.WireGuardShieldsUp,
+		ShieldsUp:          configured.WireGuardShieldsUp || (kind == state.ProfileKindTailscale && !configured.AllowInbound),
+		AllowInbound:       configured.AllowInbound,
 		LastError:          s.lastErrors[configured.ID],
 	}
 	switch {
@@ -966,6 +967,10 @@ func (s *supervisor) AddProfile(_ context.Context, request controlapi.AddProfile
 	return s.projectProfileLocked(configured), nil
 }
 
+// inboundController is an engine whose incoming connections can be opened and
+// closed while it runs.
+type inboundController interface{ SetAllowInbound(bool) }
+
 func (s *supervisor) PatchProfile(_ context.Context, name string, request controlapi.PatchProfileRequest) (controlapi.Profile, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1002,9 +1007,30 @@ func (s *supervisor) PatchProfile(_ context.Context, name string, request contro
 			configured.WireGuard = renamedWireGuard
 		}
 	}
+	var setInbound func(bool)
+	if request.AllowInbound != nil {
+		if configured.Kind == state.ProfileKindWireGuard {
+			s.st = before
+			return controlapi.Profile{}, controlapi.NewError("invalid_request", "profile %q is a WireGuard profile; its grants and shields-up control incoming connections", name)
+		}
+		configured.AllowInbound = *request.AllowInbound
+		if managed := s.runtimes[configured.ID]; managed != nil {
+			if engine, ok := managed.runtime.Engine.(inboundController); ok {
+				setInbound = engine.SetAllowInbound
+			}
+		}
+		// Close before saving and open after it, so that a failure in between
+		// leaves the profile closed.
+		if setInbound != nil && !configured.AllowInbound {
+			setInbound(false)
+		}
+	}
 	if err := s.store.Save(s.st); err != nil {
 		s.st = before
 		return controlapi.Profile{}, err
+	}
+	if setInbound != nil && configured.AllowInbound {
+		setInbound(true)
 	}
 	id := configured.ID
 	if restart && !configured.Disabled && !configured.Removed {
@@ -1108,6 +1134,7 @@ func (s *supervisor) RemoveProfile(_ context.Context, name string, purge bool) (
 	configured.Removed = true
 	configured.Disabled = true
 	configured.WireGuardShieldsUp = false
+	configured.AllowInbound = false
 	if s.st.ExitNode != nil && s.st.ExitNode.ProfileID == configured.ID {
 		s.st.ExitNode = nil
 	}

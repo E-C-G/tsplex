@@ -36,18 +36,22 @@ type trayModel struct {
 }
 
 type profileModel struct {
-	Name       string
-	Title      string // menu title, e.g. "work — Connected"
-	Detail     string // tailnet suffix and address, when known
-	State      string
-	Enabled    bool
-	Running    bool
-	NeedsLogin bool
-	AuthURL    string
-	SelfIP     netip.Addr
-	SelfName   string
-	LocalAPI   string
-	LastError  string
+	Name    string
+	Title   string // menu title, e.g. "work — Connected"
+	Detail  string // tailnet suffix and address, when known
+	State   string
+	Enabled bool
+	Running bool
+	// HasInbound reports whether incoming connections can be switched here;
+	// WireGuard profiles use grants instead.
+	HasInbound   bool
+	AllowInbound bool
+	NeedsLogin   bool
+	AuthURL      string
+	SelfIP       netip.Addr
+	SelfName     string
+	LocalAPI     string
+	LastError    string
 }
 
 type exitModel struct {
@@ -128,15 +132,17 @@ func buildModel(status controlapi.Status, err error) trayModel {
 
 func profileModelFor(p controlapi.Profile) profileModel {
 	pm := profileModel{
-		Name:       p.Name,
-		State:      p.RuntimeState,
-		Enabled:    p.Enabled,
-		Running:    p.RuntimeState == "running",
-		NeedsLogin: p.RuntimeState == "needs-login",
-		AuthURL:    p.AuthURL,
-		SelfName:   strings.TrimSuffix(p.SelfDNSName, "."),
-		LocalAPI:   p.LocalAPISocket,
-		LastError:  p.LastError,
+		Name:         p.Name,
+		State:        p.RuntimeState,
+		Enabled:      p.Enabled,
+		HasInbound:   p.Kind != "wireguard",
+		AllowInbound: p.AllowInbound,
+		Running:      p.RuntimeState == "running",
+		NeedsLogin:   p.RuntimeState == "needs-login",
+		AuthURL:      p.AuthURL,
+		SelfName:     strings.TrimSuffix(p.SelfDNSName, "."),
+		LocalAPI:     p.LocalAPISocket,
+		LastError:    p.LastError,
 	}
 	for _, ip := range p.SelfIPs {
 		if ip.Is4() {

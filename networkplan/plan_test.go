@@ -787,3 +787,55 @@ func TestTUNPlanRoutesDormantLeasesToDropEvenWithExitFallback(t *testing.T) {
 		}
 	}
 }
+
+func TestExitNodeCannotForgeLocalAddresses(t *testing.T) {
+	self, peer := netip.MustParseAddr("100.64.0.10"), netip.MustParseAddr("100.64.0.20")
+	st := state.State{
+		Profiles: []state.Profile{{ID: "home", Name: "home"}, {ID: "work", Name: "work"}},
+		ExitNode: &state.ExitNode{ProfileID: "work", NodeID: "exit", PeerIP: peer},
+	}
+	if err := ConfigureSyntheticPools(&st, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := EnsureHostIPs(&st); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := build(st, []tailmixprofile.Status{
+		{ProfileID: "home", BackendState: "Running", SelfNodeID: "self", SelfIPs: []netip.Addr{self},
+			Peers: []tailmixprofile.PeerStatus{{NodeID: "nas", TailscaleIPs: []netip.Addr{peer}}}},
+		{ProfileID: "work", BackendState: "Running", SelfNodeID: "self", SelfIPs: []netip.Addr{self}, ExitNodeID: "exit",
+			Peers: []tailmixprofile.PeerStatus{{NodeID: "exit", TailscaleIPs: []netip.Addr{peer}}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := map[string]netip.Addr{}
+	for _, lease := range plan.ActiveLeases {
+		local[lease.NodeKey.ProfileID] = lease.EffectiveIP
+	}
+	mapper := packetmap.New(plan.Table)
+	from := func(src netip.Addr) error {
+		_, err := mapper.Inbound("work", packet.Generate(packet.UDP4Header{
+			IP4Header: packet.IP4Header{Src: src, Dst: self}, SrcPort: 53, DstPort: 5000,
+		}, []byte("x")))
+		return err
+	}
+	for name, src := range map[string]netip.Addr{
+		"a device of another network": local["home"],
+		"its own local address":       local["work"],
+		"this computer":               plan.State.NATIP,
+		"this computer's DNS service": plan.State.DNSIP,
+	} {
+		if !src.IsValid() {
+			t.Fatalf("no address for %s", name)
+		}
+		if from(src) == nil {
+			t.Errorf("the exit node could pose as %s", name)
+		}
+	}
+	for name, src := range map[string]netip.Addr{"the internet": netip.MustParseAddr("203.0.113.1"), "the exit node": peer} {
+		if err := from(src); err != nil {
+			t.Errorf("traffic from %s was dropped: %v", name, err)
+		}
+	}
+}
