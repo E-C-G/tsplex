@@ -54,6 +54,7 @@ type Profile struct {
 	SelfIPs                []netip.Addr            `json:"selfIps,omitempty"`
 	PeerCount              int                     `json:"peerCount"`
 	ShieldsUp              bool                    `json:"shieldsUp"`
+	AllowInbound           bool                    `json:"allowInbound"`
 	AuthURL                string                  `json:"authUrl,omitempty"`
 	LocalAPISocket         string                  `json:"localApiSocket,omitempty"`
 	AvailableRoutes        []AvailableIPRoute      `json:"availableRoutes,omitempty"`
@@ -165,6 +166,9 @@ type AddProfileRequest struct {
 
 type PatchProfileRequest struct {
 	Name *string `json:"name,omitempty"`
+	// AllowInbound lets the peers of a Tailscale profile open connections to
+	// this computer.
+	AllowInbound *bool `json:"allowInbound,omitempty"`
 }
 
 type AvailableIPRoute struct {

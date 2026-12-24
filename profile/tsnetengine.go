@@ -5,12 +5,14 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
 
 	tailmixdns "github.com/maisem/tailmix/dns"
+	"github.com/maisem/tailmix/secretfile"
 	"github.com/maisem/tailmix/tsnet"
 	"github.com/tailscale/wireguard-go/tun"
 
@@ -35,17 +37,21 @@ type TSNetConfig struct {
 	LogUpload      bool
 	LogUploadURL   string
 	Tun            tun.Device
+	// AllowInbound lets peers open connections to this computer, within the
+	// limits of the network's own access rules.
+	AllowInbound bool
 }
 
 type TSNetEngine struct {
 	cfg      TSNetConfig
 	server   *tsnet.Server
+	inbound  *inboundPolicy
 	dnsOnce  sync.Once
 	dnsSlots chan struct{}
 }
 
 func NewTSNetEngine(cfg TSNetConfig) *TSNetEngine {
-	return &TSNetEngine{cfg: cfg}
+	return &TSNetEngine{cfg: cfg, inbound: newInboundPolicy(cfg.AllowInbound)}
 }
 
 func (e *TSNetEngine) Start(ctx context.Context) error {
@@ -61,6 +67,14 @@ func (e *TSNetEngine) Start(ctx context.Context) error {
 		AuthKey:           e.cfg.AuthKey,
 		DisableAuthKeyEnv: true,
 		Tun:               e.cfg.Tun,
+		PolicyClient:      e.inbound,
+	}
+	if secretfile.Encrypts {
+		store, err := secretfile.OpenStore(filepath.Join(e.cfg.Dir, "tailscaled.state"))
+		if err != nil {
+			return err
+		}
+		s.Store = store
 	}
 	if err := s.Start(); err != nil {
 		s.AuthKey = ""
@@ -75,6 +89,9 @@ func (e *TSNetEngine) Start(ctx context.Context) error {
 	e.server = s
 	return nil
 }
+
+// SetAllowInbound changes TSNetConfig.AllowInbound of a running engine.
+func (e *TSNetEngine) SetAllowInbound(allow bool) { e.inbound.SetAllow(allow) }
 
 func (e *TSNetEngine) Close() error {
 	if e.server == nil {

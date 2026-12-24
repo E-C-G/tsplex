@@ -46,7 +46,8 @@ Stop-Service tsplexd; Set-Service tsplexd -StartupType Disabled
 Set-Service tailmixd -StartupType Automatic; Start-Service tailmixd
 ```
 
-Once tsplex works, remove tailmix with its own `uninstall.ps1`.
+Once tsplex works, remove tailmix with its own `uninstall.ps1 -Purge`, which
+also deletes its unencrypted copy of the keys.
 
 ## Use the tray
 
@@ -108,12 +109,38 @@ tsplex and the official client can be installed together:
   address; `100.100.100.100` stays with the official client.
 - Use an exit node in only one of the two at a time.
 
+## Incoming connections
+
+Devices of your networks cannot connect to this computer unless you allow it,
+one network at a time. Connections you open yourself, and their replies, always
+work. To allow a network, tick **Allow incoming connections** in its tray
+submenu, or run:
+
+```powershell
+tsplex profiles inbound work on     # or: off
+```
+
+This covers everything on the computer: Remote Desktop, file shares, local web
+servers. The network's own access rules and Windows Defender Firewall still
+apply on top. `tsplex ts set --shields-up` has no effect; tsplex overrides it.
+
+## Keys
+
+Node keys and WireGuard keys are encrypted with Windows DPAPI: a copy of the
+files is useless on another computer. Keys written by tailmix or an older
+tsplex are encrypted the first time the service starts, after which an older
+version can no longer read them. The service encrypts for its own account
+(LocalSystem), so running `tsplexd.exe` from a terminal cannot open them.
+
+tailmix keeps its own copy in plaintext. After an import, delete it with
+tailmix's `uninstall.ps1 -Purge` once tsplex works.
+
 ## Files and logs
 
 | What | Where |
 | --- | --- |
 | Programs | `C:\Program Files\tsplex` |
-| Service state, node keys | `%ProgramData%\tsplex` (SYSTEM and Administrators only) |
+| Service state, encrypted node keys | `%ProgramData%\tsplex` (SYSTEM and Administrators only) |
 | Service log | `%ProgramData%\tsplex\tsplexd.log` |
 | Tray log | `%LOCALAPPDATA%\tsplex\tray.log` |
 | DNS policy (NRPT) rule IDs | `HKLM\SOFTWARE\tsplex` |

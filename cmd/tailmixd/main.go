@@ -375,6 +375,7 @@ func tsnetConfig(rp runtimeProfile, stderr io.Writer, verbose, logUpload bool, l
 		LogUpload:      logUpload,
 		LogUploadURL:   logUploadURL,
 		Tun:            rp.Tun,
+		AllowInbound:   rp.State.AllowInbound,
 	}
 	if verbose {
 		cfg.Logf = prefixedLogf(stderr, rp.State.ID)

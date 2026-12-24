@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/maisem/tailmix/secretfile"
 	"github.com/maisem/tailmix/wireguardcfg"
 )
 
@@ -61,21 +62,12 @@ func writeWireGuardSecrets(stateDir string, secrets wireguardcfg.Secrets) (strin
 	}
 	name := wireGuardSecretPrefix + suffix + ".json"
 	path := filepath.Join(stateDir, name)
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	data, err := json.Marshal(secrets)
 	if err != nil {
 		return "", err
 	}
-	data, marshalErr := json.Marshal(secrets)
-	if marshalErr == nil {
-		_, marshalErr = f.Write(append(data, '\n'))
-	}
-	if marshalErr == nil {
-		marshalErr = f.Sync()
-	}
-	closeErr := f.Close()
-	if marshalErr != nil || closeErr != nil {
-		_ = os.Remove(path)
-		return "", errors.Join(marshalErr, closeErr)
+	if err := secretfile.Save(path, append(data, '\n')); err != nil {
+		return "", err
 	}
 	return name, nil
 }
@@ -84,7 +76,7 @@ func readWireGuardSecrets(stateDir, name string) (wireguardcfg.Secrets, error) {
 	if filepath.Base(name) != name || !strings.HasPrefix(name, wireGuardSecretPrefix) {
 		return wireguardcfg.Secrets{}, errors.New("invalid WireGuard secret file reference")
 	}
-	data, err := os.ReadFile(filepath.Join(stateDir, name))
+	data, err := secretfile.Load(filepath.Join(stateDir, name))
 	if err != nil {
 		return wireguardcfg.Secrets{}, err
 	}

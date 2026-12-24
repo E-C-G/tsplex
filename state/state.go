@@ -44,15 +44,18 @@ type State struct {
 }
 
 type Profile struct {
-	ID                  string               `json:"id"`
-	Name                string               `json:"name,omitempty"`
-	Alias               string               `json:"alias,omitempty"`
-	Kind                string               `json:"kind,omitempty"`
-	StateDir            string               `json:"stateDir"`
-	MagicDNSSuffix      string               `json:"magicDnsSuffix,omitempty"`
-	Disabled            bool                 `json:"disabled,omitempty"`
-	Removed             bool                 `json:"removed,omitempty"`
-	AcceptAllRoutes     bool                 `json:"acceptAllRoutes,omitempty"`
+	ID              string `json:"id"`
+	Name            string `json:"name,omitempty"`
+	Alias           string `json:"alias,omitempty"`
+	Kind            string `json:"kind,omitempty"`
+	StateDir        string `json:"stateDir"`
+	MagicDNSSuffix  string `json:"magicDnsSuffix,omitempty"`
+	Disabled        bool   `json:"disabled,omitempty"`
+	Removed         bool   `json:"removed,omitempty"`
+	AcceptAllRoutes bool   `json:"acceptAllRoutes,omitempty"`
+	// AllowInbound lets the peers of a Tailscale profile open connections to
+	// this computer. WireGuard profiles have grants instead.
+	AllowInbound        bool                 `json:"allowInbound,omitempty"`
 	AcceptAllDNSRoutes  bool                 `json:"acceptAllDnsRoutes,omitempty"`
 	WireGuard           *wireguardcfg.Config `json:"wireguard,omitempty"`
 	WireGuardSecretFile string               `json:"wireguardSecretFile,omitempty"`

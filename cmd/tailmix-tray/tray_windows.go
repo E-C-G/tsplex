@@ -274,6 +274,14 @@ func (t *tray) addProfileMenu(ctx context.Context, p profileModel, peers []peerI
 		_, err := t.client.ProfileAction(ctx, name, action)
 		return err
 	})
+	if p.HasInbound {
+		item := menu.AddSubMenuItemCheckbox("Allow incoming connections", "Let devices of "+name+" connect to this computer", p.AllowInbound)
+		t.onClick(ctx, item, func(ctx context.Context) error {
+			allow := !p.AllowInbound
+			_, err := t.client.PatchProfile(ctx, name, controlapi.PatchProfileRequest{AllowInbound: &allow})
+			return err
+		})
+	}
 	if p.Enabled {
 		t.onClick(ctx, menu.AddSubMenuItem("Restart", ""), func(ctx context.Context) error {
 			_, err := t.client.ProfileAction(ctx, name, "restart")
