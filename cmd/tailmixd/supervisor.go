@@ -50,6 +50,9 @@ type daemonConfig struct {
 	// Interfaces lists host interfaces to detect another connected
 	// Tailscale client. Nil disables the check.
 	Interfaces func() ([]interfaceAddrs, error)
+	// EngineCommand runs each Tailscale network's engine in a process of its
+	// own. Empty runs them all in this process.
+	EngineCommand []string
 }
 
 type managedProfile struct {
@@ -57,11 +60,21 @@ type managedProfile struct {
 	cancel      context.CancelFunc
 	status      tailmixprofile.Status
 	statusFresh bool
+	// exited is set once the engine's process is gone and until a new one
+	// replaces it. held is what that network last looked like: until the new
+	// engine runs, its routes stay in place and lead nowhere, rather than
+	// letting its traffic out through another interface.
+	exited bool
+	held   *tailmixprofile.Status
 }
 
 type runtimeUpdate struct {
 	profileID string
 	err       error
+	// exited names an engine whose process stopped by itself.
+	exited engineProcess
+	// restart asks for the process that stopped to be replaced.
+	restart *engineRestart
 }
 
 // supervisor is the single owner of desired profile state and live aggregate
@@ -78,6 +91,7 @@ type supervisor struct {
 	initial       map[string]runtimeProfile
 	runtimes      map[string]*managedProfile
 	lastErrors    map[string]string
+	restarts      map[string]*engineRestart
 	updates       chan runtimeUpdate
 	profileAPIs   *profileAPIGroup
 	control       *controlServer
@@ -125,6 +139,7 @@ func newSupervisor(store *state.JSONStore, st state.State, initial []runtimeProf
 		initial:       initialByID,
 		runtimes:      map[string]*managedProfile{},
 		lastErrors:    map[string]string{},
+		restarts:      map[string]*engineRestart{},
 		updates:       make(chan runtimeUpdate, 128),
 		networkErr:    make(chan error, 4),
 		updateWake:    make(chan struct{}, 1),
@@ -151,6 +166,9 @@ func (s *supervisor) Run(ctx context.Context) (retErr error) {
 		if err := s.startProfileLocked(configured, "", initial.AuthKeyEnv); err != nil {
 			s.lastErrors[configured.ID] = err.Error()
 			fmt.Fprintf(s.cfg.Stderr, "profile %s failed to start: %v\n", profileName(configured), err)
+			if len(s.cfg.EngineCommand) != 0 && configured.Kind != state.ProfileKindWireGuard {
+				s.scheduleRestartLocked(configured.ID, err)
+			}
 		}
 	}
 	if err := s.reconcileLocked(); err != nil {
@@ -207,7 +225,11 @@ func (s *supervisor) Run(ctx context.Context) (retErr error) {
 
 func (s *supervisor) observeRuntimeUpdateLocked(update runtimeUpdate) {
 	revision := s.eventRevision
-	if update.err != nil {
+	if update.exited != nil {
+		s.engineExitedLocked(update.profileID, update.exited)
+	} else if update.restart != nil {
+		s.restartEngineLocked(update.profileID, update.restart)
+	} else if update.err != nil {
 		s.lastErrors[update.profileID] = update.err.Error()
 		fmt.Fprintf(s.cfg.Stderr, "profile %s watcher: %v\n", s.nameForIDLocked(update.profileID), update.err)
 	} else if managed, ok := s.runtimes[update.profileID]; ok {
@@ -391,7 +413,7 @@ func (s *supervisor) startProfileLockedWithWireGuardTransition(configured state.
 		if authKey != "" {
 			cfg.AuthKey = authKey
 		}
-		rp.Engine = tailmixprofile.NewTSNetEngine(cfg)
+		rp.Engine = s.newTailscaleEngineLocked(cfg)
 	case state.ProfileKindWireGuard:
 		if s.cfg.Mode != "tun" {
 			cancel()
@@ -457,6 +479,11 @@ func (s *supervisor) startProfileLockedWithWireGuardTransition(configured state.
 }
 
 func (s *supervisor) watchProfile(ctx context.Context, profileID string, engine tailmixprofile.Engine) {
+	process, _ := engine.(engineProcess)
+	var exited <-chan struct{}
+	if process != nil {
+		exited = process.Done()
+	}
 	for {
 		err := engine.WatchUpdates(ctx, func() {
 			select {
@@ -466,6 +493,20 @@ func (s *supervisor) watchProfile(ctx context.Context, profileID string, engine 
 		})
 		if err == nil || ctx.Err() != nil {
 			return
+		}
+		if process != nil {
+			// A broken watch is how a process that stopped shows first.
+			select {
+			case <-exited:
+			case <-time.After(time.Second):
+			}
+			if process.Err() != nil {
+				select {
+				case s.updates <- runtimeUpdate{profileID: profileID, exited: process}:
+				case <-ctx.Done():
+				}
+				return
+			}
 		}
 		select {
 		case s.updates <- runtimeUpdate{profileID: profileID, err: err}:
@@ -486,6 +527,7 @@ func (s *supervisor) watchProfile(ctx context.Context, profileID string, engine 
 }
 
 func (s *supervisor) stopProfileLocked(profileID string) error {
+	s.cancelRestartLocked(profileID)
 	managed, ok := s.runtimes[profileID]
 	if !ok {
 		return nil
@@ -646,6 +688,7 @@ func (s *supervisor) statusesLocked() []tailmixprofile.Status {
 			if !engineApplyDegraded(managed.runtime.Engine) {
 				delete(s.lastErrors, configured.ID)
 			}
+			status = managed.heldStatus(status)
 		}
 		if status.ProfileID != "" {
 			statuses = append(statuses, status)
@@ -660,7 +703,7 @@ func (s *supervisor) setRoutePreferencesLocked() error {
 		if managed.status.RouteAll {
 			continue
 		}
-		if managed.status.BackendState != "Running" {
+		if managed.exited || managed.status.BackendState != "Running" {
 			continue
 		}
 		controller, ok := managed.runtime.Engine.(tailmixprofile.RoutePreferenceController)
@@ -691,7 +734,7 @@ func (s *supervisor) setExitNodePreferencesLocked(statuses []tailmixprofile.Stat
 		if current[id] == wantID {
 			continue
 		}
-		if managed.status.BackendState != "Running" {
+		if managed.exited || managed.status.BackendState != "Running" {
 			continue
 		}
 		controller, ok := managed.runtime.Engine.(tailmixprofile.ExitNodePreferenceController)
@@ -822,7 +865,9 @@ func (s *supervisor) projectProfileLocked(configured state.Profile) controlapi.P
 		result.PeerCount = status.PeerCount
 		result.ShieldsUp = status.ShieldsUp
 		result.AuthURL = status.AuthURL
-		if engineApplyDegraded(managed.runtime.Engine) {
+		if managed.exited {
+			result.RuntimeState = "error"
+		} else if engineApplyDegraded(managed.runtime.Engine) {
 			result.RuntimeState = "error"
 		} else if status.BackendState == "Running" {
 			result.RuntimeState = "running"

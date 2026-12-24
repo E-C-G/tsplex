@@ -6,6 +6,8 @@ import (
 	"io"
 	"os"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/tailscale/wireguard-go/conn"
 	"github.com/tailscale/wireguard-go/device"
@@ -24,6 +26,7 @@ const (
 type ChanTUN struct {
 	inbound  chan Packet
 	outbound []chan Packet
+	stalled  []atomic.Bool // by outbound queue; see injectOutboundPacketBounded
 	queues   []tun.Queue
 	events   chan tun.Event
 	closed   chan struct{}
@@ -58,6 +61,7 @@ func NewChanTUNWithQueueSize(name string, queues, queueSize int) *ChanTUN {
 	t := &ChanTUN{
 		inbound:  make(chan Packet, queueSize),
 		outbound: make([]chan Packet, queues),
+		stalled:  make([]atomic.Bool, queues),
 		queues:   make([]tun.Queue, queues),
 		events:   make(chan tun.Event, 1),
 		closed:   make(chan struct{}),
@@ -233,6 +237,47 @@ func (t *ChanTUN) injectOutboundPacketContext(ctx context.Context, queue int, pa
 		return errors.New("tun closed")
 	case t.outboundQueue(queue) <- packet:
 		return nil
+	}
+}
+
+// stallTimeout is how long a full outbound queue may hold up the sender.
+const stallTimeout = 20 * time.Millisecond
+
+var errTUNStalled = errors.New("tun stalled")
+
+// injectOutboundPacketBounded is like injectOutboundPacketContext but gives up
+// on an engine that stopped reading. A busy engine briefly slows the sender
+// down, which the sender relies on; once a wait times out, packets are dropped
+// without waiting until the engine reads again.
+func (t *ChanTUN) injectOutboundPacketBounded(ctx context.Context, queue int, packet Packet) error {
+	if !t.beginSend() {
+		return errors.New("tun closed")
+	}
+	defer t.senders.Done()
+	outbound, stalled := t.outboundQueue(queue), &t.stalled[queue%len(t.stalled)]
+	select {
+	case outbound <- packet:
+		if stalled.Load() {
+			stalled.Store(false)
+		}
+		return nil
+	default:
+	}
+	if stalled.Load() {
+		return errTUNStalled
+	}
+	timer := time.NewTimer(stallTimeout)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.closed:
+		return errors.New("tun closed")
+	case outbound <- packet:
+		return nil
+	case <-timer.C:
+		stalled.Store(true)
+		return errTUNStalled
 	}
 }
 

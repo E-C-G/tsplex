@@ -78,6 +78,11 @@ func (s *supervisor) commitOperatorsLocked(next state.State) (controlapi.Operato
 	s.st = next
 	set, _ := operator.ParseValid(next.Operators)
 	s.operators.Store(set)
+	for _, managed := range s.runtimes {
+		if engine, ok := managed.runtime.Engine.(interface{ SetOperators([]string) }); ok {
+			engine.SetOperators(next.Operators)
+		}
+	}
 	return operatorsResult(s.st), nil
 }
 
