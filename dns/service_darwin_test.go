@@ -296,6 +296,6 @@ func TestManagerCompilesGlobalResolverWithoutDroppingMagicDNS(t *testing.T) {
 		t.Fatalf("split DNS search domains = %v, want [%v]", capture.config.SearchDomains, wantSearchDomain)
 	}
 	if _, err := os.Stat(filepath.Join(configurator.resolverDir, tailmixSearchResolverFile)); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("tailmix global search resolver remains after returning to split DNS: %v", err)
+		t.Fatalf("tsplex global search resolver remains after returning to split DNS: %v", err)
 	}
 }

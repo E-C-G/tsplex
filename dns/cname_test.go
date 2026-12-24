@@ -139,7 +139,7 @@ func TestForwarderAnswersCNAMEsToMagicDNSNamesWithEffectiveIPs(t *testing.T) {
 		}
 		rewritten := tc.name != "literal.corp.example." && tc.name != "cdn.corp.example."
 		if rewritten && reply.AuthenticData {
-			t.Errorf("%s %v: tailmix's records are marked DNSSEC-validated", tc.name, tc.typ)
+			t.Errorf("%s %v: tsplex's records are marked DNSSEC-validated", tc.name, tc.typ)
 		}
 	}
 }

@@ -18,7 +18,7 @@ func TestSecurePrivateDirRefusesUserOwnedDirectory(t *testing.T) {
 	if windows.GetCurrentProcessToken().IsElevated() {
 		t.Skip("an elevated test process creates directories owned by Administrators")
 	}
-	dir := filepath.Join(t.TempDir(), "tailmix")
+	dir := filepath.Join(t.TempDir(), "tsplex")
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func TestSecurePrivateDirRefusesUserOwnedDirectory(t *testing.T) {
 
 func TestSecurePrivateDirRefusesJunction(t *testing.T) {
 	target := t.TempDir()
-	link := filepath.Join(t.TempDir(), "tailmix")
+	link := filepath.Join(t.TempDir(), "tsplex")
 	if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
 		t.Skipf("cannot create junction: %v: %s", err, out)
 	}
@@ -44,7 +44,7 @@ func TestSecurePrivateDirRestrictsNewDirectory(t *testing.T) {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		t.Skip("assigning Administrators as owner requires an elevated process")
 	}
-	dir := filepath.Join(t.TempDir(), "tailmix")
+	dir := filepath.Join(t.TempDir(), "tsplex")
 	if err := securePrivateDir(dir); err != nil {
 		t.Fatal(err)
 	}

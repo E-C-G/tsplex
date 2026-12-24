@@ -19,7 +19,7 @@ import (
 
 func TestApplyInstallsReleaseNamedByServer(t *testing.T) {
 	skipOnWindows(t)
-	archive := tarball(t, map[string]string{"nested/tailmix": "client", "nested/tailmixd": "daemon", "README": "ignored"})
+	archive := tarball(t, map[string]string{"nested/tsplex": "client", "nested/tsplexd": "daemon", "README": "ignored"})
 	sum := sha256.Sum256(archive)
 	var got serverRequest
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -34,10 +34,10 @@ func TestApplyInstallsReleaseNamedByServer(t *testing.T) {
 			}
 			// An older release than the one running: the server decides.
 			io.WriteString(w, `{"version":"0.9.0"}`)
-		case "/download/v0.9.0/tailmix_linux_amd64.tar.gz":
+		case "/download/v0.9.0/tsplex_linux_amd64.tar.gz":
 			_, _ = w.Write(archive)
 		case "/download/v0.9.0/checksums.txt":
-			fmt.Fprintf(w, "%x  tailmix_linux_amd64.tar.gz\n", sum)
+			fmt.Fprintf(w, "%x  tsplex_linux_amd64.tar.gz\n", sum)
 		default:
 			http.NotFound(w, r)
 		}
@@ -48,7 +48,7 @@ func TestApplyInstallsReleaseNamedByServer(t *testing.T) {
 	if err := os.MkdirAll(oldDir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	for _, n := range []string{"tailmix", "tailmixd"} {
+	for _, n := range []string{"tsplex", "tsplexd"} {
 		if err := os.WriteFile(filepath.Join(oldDir, n), []byte("old"), 0755); err != nil {
 			t.Fatal(err)
 		}
@@ -71,7 +71,7 @@ func TestApplyInstallsReleaseNamedByServer(t *testing.T) {
 	if target != "versions/v0.9.0" {
 		t.Fatalf("current = %q", target)
 	}
-	for n, want := range map[string]string{"tailmix": "client", "tailmixd": "daemon"} {
+	for n, want := range map[string]string{"tsplex": "client", "tsplexd": "daemon"} {
 		got, err := os.ReadFile(filepath.Join(root, target, n))
 		if err != nil || string(got) != want {
 			t.Fatalf("%s = %q, %v", n, got, err)
@@ -95,7 +95,7 @@ func TestApplyInstallsReleaseNamedByServer(t *testing.T) {
 
 func TestInstallRejectsBadChecksumWithoutChangingCurrent(t *testing.T) {
 	skipOnWindows(t)
-	archive := tarball(t, map[string]string{"tailmix": "a", "tailmixd": "b"})
+	archive := tarball(t, map[string]string{"tsplex": "a", "tsplexd": "b"})
 	srv := assetServer(t, archive, []byte("0000  release.tar.gz\n"))
 	defer srv.Close()
 	root := t.TempDir()
@@ -114,14 +114,14 @@ func TestInstallRejectsBadChecksumWithoutChangingCurrent(t *testing.T) {
 }
 
 func TestInstallRequiresBothBinaries(t *testing.T) {
-	archive := tarball(t, map[string]string{"tailmix": "a"})
+	archive := tarball(t, map[string]string{"tsplex": "a"})
 	sum := sha256.Sum256(archive)
 	srv := assetServer(t, archive, []byte(fmt.Sprintf("%x  release.tar.gz\n", sum)))
 	defer srv.Close()
 	c := Client{Root: t.TempDir(), GOOS: "linux"}
 	_, err := c.Install(context.Background(), Release{Version: "v2.0.0", ArchiveName: "release.tar.gz", ArchiveURL: srv.URL + "/archive", ChecksumsURL: srv.URL + "/sums"})
 	if err == nil {
-		t.Fatal("Install succeeded without tailmixd")
+		t.Fatal("Install succeeded without tsplexd")
 	}
 }
 
@@ -182,7 +182,7 @@ func TestApplyInstallsNothingUnlessServerNamesAnotherRelease(t *testing.T) {
 			if updated || downloads != 0 {
 				t.Fatalf("updated = %v, downloads = %d", updated, downloads)
 			}
-			if target, _ := os.Readlink(filepath.Join(root, "current")); target != "versions/v1.0.0" {
+			if target, _ := os.Readlink(filepath.Join(root, "current")); filepath.ToSlash(target) != "versions/v1.0.0" {
 				t.Fatalf("current = %q", target)
 			}
 		})

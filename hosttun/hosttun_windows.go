@@ -18,15 +18,15 @@ import (
 	"tailscale.com/types/logger"
 )
 
-// tailmixAdapterGUID is the stable GUID requested for the tailmix Wintun
-// adapter. It must differ from the official Tailscale client's adapter GUID
-// so that both can run side by side, and it must stay stable so that Windows
+// tailmixAdapterGUID is the stable GUID requested for the tsplex Wintun
+// adapter. It must differ from the adapter GUIDs of the official Tailscale
+// client and of tailmix so that all can run side by side, and it must stay stable so that Windows
 // keeps per-interface settings across restarts.
 var tailmixAdapterGUID = windows.GUID{
-	Data1: 0x6d2bd7a3,
-	Data2: 0x4f41,
-	Data3: 0x4c55,
-	Data4: [8]byte{0x9a, 0x2f, 0x74, 0xa1, 0xc3, 0xe0, 0xb6, 0xd1},
+	Data1: 0x8bf08e9c,
+	Data2: 0x5c1e,
+	Data3: 0x4b7d,
+	Data4: [8]byte{0xa6, 0x43, 0x1d, 0x92, 0xe7, 0x58, 0x0c, 0x3f},
 }
 
 // windowsTunnelType is the Wintun tunnel type. Wintun derives the adapter
@@ -86,7 +86,7 @@ type windowsHost struct {
 
 func Open(cfg OpenConfig) (Host, error) {
 	if cfg.Name == "" {
-		cfg.Name = "tailmix"
+		cfg.Name = "tsplex"
 	}
 	if cfg.Logf == nil {
 		cfg.Logf = func(string, ...any) {}
@@ -95,7 +95,7 @@ func Open(cfg OpenConfig) (Host, error) {
 	mtu := int(tstun.DefaultTUNMTU())
 	dev, err := tun.CreateTUNWithRequestedGUID(cfg.Name, &tailmixAdapterGUID, mtu)
 	if err != nil {
-		return nil, fmt.Errorf("create Windows TUN %q (requires Administrator and wintun.dll next to tailmixd.exe): %w", cfg.Name, err)
+		return nil, fmt.Errorf("create Windows TUN %q (requires Administrator and wintun.dll next to tsplexd.exe): %w", cfg.Name, err)
 	}
 	nativeTun, ok := dev.(*tun.NativeTun)
 	if !ok {

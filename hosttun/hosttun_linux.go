@@ -21,8 +21,10 @@ import (
 )
 
 const (
-	tailmixExitRouteTable = 527
-	tailmixExitRulePref   = 5300
+	// Both values differ from tailmix (527 and 5300), so each daemon only sees
+	// its own exit route and rule when they run side by side.
+	tailmixExitRouteTable = 528
+	tailmixExitRulePref   = 5301
 
 	// Linux normalizes an unspecified IPv6 route priority to 1024.
 	// Use that priority explicitly so writes and ownership checks agree.
@@ -67,7 +69,7 @@ type linuxHost struct {
 
 func Open(cfg OpenConfig) (Host, error) {
 	if cfg.Name == "" {
-		cfg.Name = "tailmix0"
+		cfg.Name = "tsplex0"
 	}
 	if cfg.Logf == nil {
 		cfg.Logf = func(string, ...any) {}

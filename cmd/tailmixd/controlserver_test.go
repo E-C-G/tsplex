@@ -41,7 +41,7 @@ func startOperatorTestDaemon(t *testing.T, statePath string, stderr *bytes.Buffe
 		t.Fatal(err)
 	}
 	backend := &operatorTestBackend{supervisor: newSupervisor(store, st, nil, daemonConfig{Stderr: stderr})}
-	socketDir, err := os.MkdirTemp("/tmp", "tailmix-control-test-")
+	socketDir, err := os.MkdirTemp("/tmp", "tsplex-control-test-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestControlServerOperators(t *testing.T) {
 
 	// The control socket only lets root reach these methods; the test runs
 	// unprivileged, so it plays root by calling the backend directly.
-	_, err = backend.PatchOperators(ctx, controlapi.PatchOperatorsRequest{Add: []string{me, "tailmix-no-such-user"}})
+	_, err = backend.PatchOperators(ctx, controlapi.PatchOperatorsRequest{Add: []string{me, "tsplex-no-such-user"}})
 	var apiErr *controlapi.Error
 	if !errors.As(err, &apiErr) || apiErr.Code != "invalid_request" {
 		t.Fatalf("adding an unknown user: err = %v, want invalid_request", err)
@@ -121,7 +121,7 @@ func TestControlServerOperators(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st.Operators = append([]string{"tailmix-deleted-user"}, st.Operators...)
+	st.Operators = append([]string{"tsplex-deleted-user"}, st.Operators...)
 	if err := store.Save(st); err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestControlServerOperators(t *testing.T) {
 		t.Fatalf("operator mutation after restart: err=%v calls=%d", err, restarted.addCalls)
 	}
 	if !strings.Contains(stderr.String(), "operator entry 1 no longer resolves") ||
-		strings.Contains(stderr.String(), "tailmix-deleted-user") {
+		strings.Contains(stderr.String(), "tsplex-deleted-user") {
 		t.Fatalf("startup log = %q, want the stale entry reported by position only", stderr.String())
 	}
 }

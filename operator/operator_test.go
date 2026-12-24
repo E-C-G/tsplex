@@ -1,7 +1,9 @@
 package operator
 
 import (
+	"errors"
 	"os/user"
+	"runtime"
 	"strconv"
 	"testing"
 )
@@ -10,6 +12,16 @@ func TestParseResolvesNames(t *testing.T) {
 	me, err := user.Current()
 	if err != nil {
 		t.Skip(err)
+	}
+	if runtime.GOOS == "windows" {
+		// Accounts have no numeric ID, so naming one must be refused clearly
+		// rather than select someone else.
+		for _, spec := range []string{me.Username, "group:Administrators"} {
+			if _, err := Parse([]string{spec}); !errors.Is(err, errNoWindowsOperators) {
+				t.Errorf("Parse(%q) error = %v, want %v", spec, err, errNoWindowsOperators)
+			}
+		}
+		return
 	}
 	group, err := user.LookupGroupId(me.Gid)
 	if err != nil {
@@ -40,7 +52,7 @@ func TestParseResolvesNames(t *testing.T) {
 }
 
 func TestParseRejectsUnknown(t *testing.T) {
-	for _, spec := range []string{"tailmix-no-such-user", "group:tailmix-no-such-group", "uid:-1", "pid:1", "uid:"} {
+	for _, spec := range []string{"tsplex-no-such-user", "group:tsplex-no-such-group", "uid:-1", "pid:1", "uid:"} {
 		if _, err := Parse([]string{spec}); err == nil {
 			t.Errorf("Parse(%q) succeeded, want error", spec)
 		}

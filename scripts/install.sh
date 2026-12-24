@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-repo=${TAILMIX_REPOSITORY:-maisem/tailmix}
+repo=${TSPLEX_REPOSITORY:-E-C-G/tsplex}
 version=
 archive=
 destdir=${DESTDIR:-}
@@ -11,7 +11,7 @@ usage() {
 	cat <<'EOF'
 Usage: install.sh [--version VERSION] [--archive FILE] [--no-start]
 
-Install tailmix and tailmixd from a GitHub release. DESTDIR stages an install
+Install tsplex and tsplexd from a GitHub release. DESTDIR stages an install
 without changing or starting host services.
 EOF
 }
@@ -27,9 +27,9 @@ while [ "$#" -gt 0 ]; do
 done
 
 case $(uname -s) in
-Linux) os=linux; install_root=/usr/local/lib/tailmix; state_dir=/var/lib/tailmix ;;
-Darwin) os=darwin; install_root='/Library/Application Support/tailmix'; state_dir='/Library/Application Support/tailmix/state' ;;
-*) echo "tailmix supports Linux and macOS" >&2; exit 1 ;;
+Linux) os=linux; install_root=/usr/local/lib/tsplex; state_dir=/var/lib/tsplex ;;
+Darwin) os=darwin; install_root='/Library/Application Support/tsplex'; state_dir='/Library/Application Support/tsplex/state' ;;
+*) echo "tsplex supports Linux and macOS" >&2; exit 1 ;;
 esac
 case $(uname -m) in
 x86_64|amd64) arch=amd64 ;;
@@ -48,9 +48,9 @@ if [ -z "$version" ]; then
 fi
 case "$version" in *[!A-Za-z0-9._+-]*) echo "invalid version: $version" >&2; exit 2 ;; esac
 
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/tailmix-install.XXXXXX")
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/tsplex-install.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
-asset="tailmix_${os}_${arch}.tar.gz"
+asset="tsplex_${os}_${arch}.tar.gz"
 if [ -n "$archive" ]; then
 	cp "$archive" "$tmp/$asset"
 else
@@ -69,9 +69,9 @@ else
 fi
 mkdir "$tmp/unpack"
 tar -xzf "$tmp/$asset" -C "$tmp/unpack" \
-	tailmix tailmixd service/tailmixd.service.in \
-	service/io.github.maisem.tailmixd.plist.in
-for binary in tailmix tailmixd; do
+	tsplex tsplexd service/tsplexd.service.in \
+	service/io.github.e-c-g.tsplexd.plist.in
+for binary in tsplex tsplexd; do
 	[ -f "$tmp/unpack/$binary" ] || { echo "$asset does not contain $binary" >&2; exit 1; }
 done
 
@@ -81,11 +81,11 @@ install -d -m 0755 "$root/versions" "$destdir/usr/local/bin"
 if [ ! -d "$version_root" ]; then
 	staged_version="$root/versions/.$version.$$"
 	install -d -m 0755 "$staged_version"
-	install -m 0755 "$tmp/unpack/tailmix" "$staged_version/tailmix"
-	install -m 0755 "$tmp/unpack/tailmixd" "$staged_version/tailmixd"
+	install -m 0755 "$tmp/unpack/tsplex" "$staged_version/tsplex"
+	install -m 0755 "$tmp/unpack/tsplexd" "$staged_version/tsplexd"
 	mv "$staged_version" "$version_root"
 else
-	for binary in tailmix tailmixd; do
+	for binary in tsplex tsplexd; do
 		if ! cmp -s "$tmp/unpack/$binary" "$version_root/$binary"; then
 			echo "$version_root already exists with different contents" >&2
 			exit 1
@@ -99,35 +99,35 @@ if [ "$os" = darwin ]; then
 else
 	mv -Tf "$next" "$root/current"
 fi
-ln -sfn "$install_root/current/tailmix" "$destdir/usr/local/bin/tailmix"
-ln -sfn "$install_root/current/tailmixd" "$destdir/usr/local/bin/tailmixd"
+ln -sfn "$install_root/current/tsplex" "$destdir/usr/local/bin/tsplex"
+ln -sfn "$install_root/current/tsplexd" "$destdir/usr/local/bin/tsplexd"
 
 if [ "$os" = linux ]; then
 	unit_dir="$destdir/etc/systemd/system"
 	install -d -m 0755 "$unit_dir"
-	sed "s|@BINDIR@|$install_root/current|g" "$tmp/unpack/service/tailmixd.service.in" > "$unit_dir/tailmixd.service"
-	chmod 0644 "$unit_dir/tailmixd.service"
+	sed "s|@BINDIR@|$install_root/current|g" "$tmp/unpack/service/tsplexd.service.in" > "$unit_dir/tsplexd.service"
+	chmod 0644 "$unit_dir/tsplexd.service"
 	if [ "$start_service" -eq 1 ]; then
 		systemctl daemon-reload
-		systemctl enable --now tailmixd.service
+		systemctl enable --now tsplexd.service
 	fi
 else
-	plist="$destdir/Library/LaunchDaemons/io.github.maisem.tailmixd.plist"
+	plist="$destdir/Library/LaunchDaemons/io.github.e-c-g.tsplexd.plist"
 	install -d -m 0755 "$(dirname "$plist")"
 	install -d -m 0700 "$destdir$state_dir"
 	chmod 0700 "$destdir$state_dir"
 	sed -e "s|@INSTALL_ROOT@|$install_root|g" -e "s|@STATE_DIR@|$state_dir|g" \
-		"$tmp/unpack/service/io.github.maisem.tailmixd.plist.in" > "$plist"
+		"$tmp/unpack/service/io.github.e-c-g.tsplexd.plist.in" > "$plist"
 	chmod 0644 "$plist"
 	if [ "$start_service" -eq 1 ]; then
-		launchctl bootout system/io.github.maisem.tailmixd 2>/dev/null || true
+		launchctl bootout system/io.github.e-c-g.tsplexd 2>/dev/null || true
 		launchctl bootstrap system "$plist"
 	fi
 fi
 
-echo "Installed tailmix $version."
+echo "Installed tsplex $version."
 
-# tailmix and the regular Tailscale client both manage routes and DNS for
+# tsplex and the regular Tailscale client both manage routes and DNS for
 # Tailscale addresses. Warn if Tailscale is running so the user disconnects it.
 if [ -z "$destdir" ] && command -v pgrep >/dev/null 2>&1; then
 	if pgrep -x tailscaled >/dev/null 2>&1 ||
@@ -135,10 +135,10 @@ if [ -z "$destdir" ] && command -v pgrep >/dev/null 2>&1; then
 		cat >&2 <<'WARN'
 
 Warning: Tailscale is running on this machine. Disconnect it before using
-tailmix; both manage the same routes and DNS:
+tsplex; both manage the same routes and DNS:
   Linux:  sudo tailscale down (or sudo systemctl disable --now tailscaled)
   macOS:  choose Disconnect in the Tailscale menu
-tailmix status shows a warning while another Tailscale client is connected.
+tsplex status shows a warning while another Tailscale client is connected.
 WARN
 	fi
 fi

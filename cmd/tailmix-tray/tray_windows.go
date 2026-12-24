@@ -51,7 +51,7 @@ func newTray(client *controlapi.Client) *tray {
 }
 
 func (t *tray) onReady() {
-	systray.SetTitle("tailmix")
+	systray.SetTitle("tsplex")
 	t.refresh()
 	go t.pollLoop()
 }
@@ -264,7 +264,7 @@ func (t *tray) addProfileMenu(ctx context.Context, p profileModel, peers []peerI
 			return openAdminConsole(ctx, socket)
 		})
 	}
-	enabled := menu.AddSubMenuItemCheckbox("Enabled", "Connect to this tailnet while tailmix is up", p.Enabled)
+	enabled := menu.AddSubMenuItemCheckbox("Enabled", "Connect to this tailnet while tsplex is up", p.Enabled)
 	name := p.Name
 	t.onClick(ctx, enabled, func(ctx context.Context) error {
 		action := "enable"
@@ -333,7 +333,7 @@ func (t *tray) addExitNodeMenu(ctx context.Context, exit exitModel) {
 }
 
 func (t *tray) addSettings(ctx context.Context) {
-	runAtLogin := systray.AddMenuItemCheckbox("Run at login", "Start the tailmix tray when you sign in", runAtLoginEnabled())
+	runAtLogin := systray.AddMenuItemCheckbox("Run at login", "Start the tsplex tray when you sign in", runAtLoginEnabled())
 	t.onClick(ctx, runAtLogin, func(context.Context) error {
 		if err := setRunAtLogin(!runAtLoginEnabled()); err != nil {
 			return err
@@ -345,9 +345,9 @@ func (t *tray) addSettings(ctx context.Context) {
 		}
 		return nil
 	})
-	about := systray.AddMenuItem("tailmix "+tailmixversion.GetMeta().Short, "")
+	about := systray.AddMenuItem("tsplex "+tailmixversion.GetMeta().Short, "")
 	about.Disable()
-	t.onClick(ctx, systray.AddMenuItem("Quit", "Close the tray app; tailmix keeps running"), func(context.Context) error {
+	t.onClick(ctx, systray.AddMenuItem("Quit", "Close the tray app; tsplex keeps running"), func(context.Context) error {
 		systray.Quit()
 		return nil
 	})

@@ -1,18 +1,18 @@
 [Unit]
-Description=Tailmix multi-tailnet networking daemon
-Documentation=https://github.com/maisem/tailmix
+Description=tsplex multi-tailnet networking daemon
+Documentation=https://github.com/E-C-G/tsplex
 Wants=network-online.target
 After=network-online.target
 
 [Service]
 Type=simple
-Environment="TAILMIXD_FLAGS="
-ExecStart=@BINDIR@/tailmixd -state=/var/lib/tailmix/state.json -socket-dir=/var/run/tailmix $TAILMIXD_FLAGS
+Environment="TSPLEXD_FLAGS="
+ExecStart=@BINDIR@/tsplexd -state=/var/lib/tsplex/state.json -socket-dir=/var/run/tsplex $TSPLEXD_FLAGS
 Restart=on-failure
 RestartSec=5s
-StateDirectory=tailmix
+StateDirectory=tsplex
 StateDirectoryMode=0700
-RuntimeDirectory=tailmix
+RuntimeDirectory=tsplex
 RuntimeDirectoryMode=0755
 
 [Install]

@@ -186,7 +186,7 @@ func validatePolicyPrefix(st state.State, prefix netip.Prefix) (netip.Prefix, er
 		return netip.Prefix{}, controlapi.NewError("invalid_prefix", "default route %v must use exit-node policy", prefix)
 	}
 	if networkplan.RouteOverlapsReserved(st, prefix) {
-		return netip.Prefix{}, controlapi.NewError("invalid_prefix", "route %v overlaps a tailmix reserved range", prefix)
+		return netip.Prefix{}, controlapi.NewError("invalid_prefix", "route %v overlaps a tsplex reserved range", prefix)
 	}
 	return prefix, nil
 }

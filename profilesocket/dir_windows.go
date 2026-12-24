@@ -11,11 +11,11 @@ import (
 // in the pipe namespace. safesocket listens on and dials these paths as pipes.
 const (
 	pipePrefix = `\\.\pipe\`
-	defaultDir = pipePrefix + `tailmix`
+	defaultDir = pipePrefix + `tsplex`
 )
 
 // socketDir maps dir into the named-pipe namespace. A filesystem directory,
-// such as one passed with -socket-dir or TAILMIX_SOCKET_DIR, becomes a stable
+// such as one passed with -socket-dir or TSPLEX_SOCKET_DIR, becomes a stable
 // pipe prefix derived from its absolute path, so independent daemons with
 // different directories never share pipe names.
 func socketDir(dir string) string {
@@ -26,5 +26,5 @@ func socketDir(dir string) string {
 		dir = abs
 	}
 	sum := sha256.Sum256([]byte(strings.ToLower(filepath.Clean(dir))))
-	return fmt.Sprintf("%stailmix-%x", pipePrefix, sum[:8])
+	return fmt.Sprintf("%stsplex-%x", pipePrefix, sum[:8])
 }

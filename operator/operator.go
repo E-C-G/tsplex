@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"os/user"
+	"runtime"
 	"strconv"
 	"strings"
 )
@@ -45,6 +46,8 @@ func ParseValid(specs []string) (*Set, []int) {
 	return s, skipped
 }
 
+var errNoWindowsOperators = errors.New("operators are not supported on Windows; use an Administrator account")
+
 func (s *Set) add(spec string) error {
 	kind, value, found := strings.Cut(spec, ":")
 	if !found {
@@ -52,6 +55,10 @@ func (s *Set) add(spec string) error {
 	}
 	if value == "" {
 		return fmt.Errorf("operator %q: empty value", spec)
+	}
+	if runtime.GOOS == "windows" && (kind == "user" || kind == "group") {
+		// Windows accounts have SIDs, not the numeric IDs a Set holds.
+		return fmt.Errorf("operator %q: %w", spec, errNoWindowsOperators)
 	}
 	var err error
 	switch kind {

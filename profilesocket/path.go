@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-const EnvDir = "TAILMIX_SOCKET_DIR"
+const EnvDir = "TSPLEX_SOCKET_DIR"
 
 func DefaultDir() string {
 	if dir := strings.TrimSpace(os.Getenv(EnvDir)); dir != "" {

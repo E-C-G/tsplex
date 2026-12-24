@@ -16,8 +16,8 @@ import (
 
 const (
 	runKeyPath   = `Software\Microsoft\Windows\CurrentVersion\Run`
-	runValueName = "tailmix-tray"
-	appTitle     = "tailmix"
+	runValueName = "tsplex-tray"
+	appTitle     = "tsplex"
 )
 
 func shellOpen(target string) error {

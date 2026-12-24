@@ -139,7 +139,7 @@ func (meta Meta) Format(component string) string {
 
 // String returns meta as a human-readable tailmix version report.
 func (meta Meta) String() string {
-	return meta.Format("tailmix")
+	return meta.Format("tsplex")
 }
 
 // String returns the human-readable version report for the current binary.

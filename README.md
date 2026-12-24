@@ -1,36 +1,39 @@
-> **tsplex** starts from [tailmix](https://github.com/maisem/tailmix) by Maisem Ali
-> and its [Windows port](https://github.com/ojkaas/tailmix) by Olaf van der Kaa,
-> both under the BSD 3-Clause license; their history is kept in this repository.
-> No tsplex release exists yet: binaries, service names and links below are still
-> those of tailmix.
+# tsplex
 
-# tailmix
+tsplex connects one computer to several Tailscale or Headscale networks at the
+same time, each under your own identity. Each network gets its own profile, and
+you choose which routes, exit node, and DNS each one provides.
 
-tailmix connects one Mac or Linux machine to multiple Tailscale tailnets at the
-same time. Each tailnet gets its own profile, and you choose which routes, exit
-node, and DNS each one provides.
+It starts from [tailmix](https://github.com/maisem/tailmix) by Maisem Ali and
+its [Windows port](https://github.com/ojkaas/tailmix) by Olaf van der Kaa, both
+under the BSD 3-Clause license; their history is kept in this repository. The
+Go module path and the source directories keep the tailmix names, so that
+upstream changes stay easy to merge.
 
-Website: <https://tailmix.net>
+Windows comes first; no release exists yet. See the
+[Windows guide](docs/windows.md).
 
-> **This fork adds Windows support.** It is a fork of
-> [maisem/tailmix](https://github.com/maisem/tailmix) and merges upstream
-> regularly; on macOS and Linux, install upstream tailmix as described below.
-> On Windows, download `tailmix-windows-amd64.zip` (or `-arm64`) from the
-> [releases](https://github.com/ojkaas/tailmix/releases), run `install.ps1`,
-> and see the [Windows guide](docs/windows.md).
+## Differences from tailmix
+
+- **Its own identity.** Programs, service, network adapter, folders, registry
+  key, pipes and default address pool all differ from tailmix, so both can be
+  installed on one computer. Do not enroll tsplex by copying tailmix's state
+  while tailmix runs; use the
+  [import](docs/windows.md#coming-from-tailmix) instead.
+- **No update server.** tsplex never contacts tailmix.net.
 
 ## Windows port: what changed
 
-- **Runs as a Windows service.** `tailmixd` registers with the Service
+- **Runs as a Windows service.** `tsplexd` registers with the Service
   Control Manager, restarts after failures, and keeps its state and log in
-  `%ProgramData%\tailmix`, restricted to SYSTEM and Administrators.
-- **Own Wintun adapter.** A `tailmix` network adapter with its own GUID, set
+  `%ProgramData%\tsplex`, restricted to SYSTEM and Administrators.
+- **Own Wintun adapter.** A `tsplex` network adapter with its own GUID, set
   up through the IP Helper API, including exit-node routes that cannot loop.
-- **Runs next to the official Tailscale client.** tailmix never touches the
+- **Runs next to the official Tailscale client.** tsplex never touches the
   official client's adapter, DNS (NRPT) rules, hosts file or registry, and
   leaves `100.100.100.100` to it. Tailscale's own Windows TUN and DNS code
-  would have collided with the installed client, so tailmix has its own.
-- **Tray app.** `tailmix-tray` gives the official client's everyday
+  would have collided with the installed client, so tsplex has its own.
+- **Tray app.** `tsplex-tray` gives the official client's everyday
   controls: connect, log in per tailnet, copy addresses and device names,
   pick an exit node from any tailnet, add a tailnet, run at login. Its 3×3
   dot icon lights one coloured row per connected tailnet.
@@ -39,23 +42,20 @@ Website: <https://tailmix.net>
   (an unelevated session is enough); clients refuse pipes another user
   created, and the pipes cannot be hijacked with extra instances.
 - **Windows-correct LocalAPI.** Profile LocalAPIs bypass Tailscale's
-  multi-user Windows server, which would otherwise log tailmix's engines out
+  multi-user Windows server, which would otherwise log tsplex's engines out
   whenever the CLI or tray connected.
 - **Packaging.** `make windows-dist` builds per-architecture zips with the
   checksum-verified Wintun DLL and `install.ps1` / `uninstall.ps1`; CI gains a
   `windows-latest` job.
 
-The full list is in the
-[comparison with upstream](https://github.com/maisem/tailmix/compare/main...ojkaas:tailmix:main).
-
-tailmix is an independent project and is not affiliated with, sponsored by, or
+tsplex is an independent project and is not affiliated with, sponsored by, or
 endorsed by Tailscale Inc. Tailscale is a registered trademark of Tailscale
 Inc.
 
 ## Install
 
-1. Disconnect the regular Tailscale client. It competes with tailmix for
-   routes and DNS, so tailmix does not work properly while it is connected.
+1. Disconnect the regular Tailscale client. It competes with tsplex for
+   routes and DNS, so tsplex does not work properly while it is connected.
    On Windows this is not needed; see
    [running next to the official client](docs/windows.md#running-next-to-the-official-tailscale-client).
 
@@ -63,30 +63,28 @@ Inc.
    - Linux: `sudo tailscale down`. It stays down after a reboot. To remove it
      completely instead, run `sudo systemctl disable --now tailscaled`.
 
-   `tailmix status` warns while another Tailscale client is connected.
+   `tsplex status` warns while another Tailscale client is connected.
 
-2. Install and start tailmix (macOS, or Linux with systemd):
+2. Install and start tsplex. On Windows, follow the
+   [Windows guide](docs/windows.md#install). On Linux with systemd, build it
+   from a checkout:
 
    ```sh
-   curl -fsSL https://tailmix.net/install.sh | sudo sh
+   sudo make install-systemd
    ```
-
-   This serves `install.sh` from the GitHub release tailmix.net currently rolls
-   out, pinned to install that release. To read it first,
-   run `curl -fLO https://tailmix.net/install.sh`, then `sudo sh install.sh`.
 
 3. Log in to your first tailnet and open the link it prints:
 
    ```sh
-   sudo tailmix ts login
+   sudo tsplex ts login
    ```
 
-   tailmix creates a profile named `default` for it.
+   tsplex creates a profile named `default` for it.
 
 4. Check it:
 
    ```sh
-   tailmix status
+   tsplex status
    ```
 
    You are done when `default` is listed as running.
@@ -94,26 +92,20 @@ Inc.
 For Linux prerequisites and troubleshooting, see the
 [Linux guide](docs/linux-install.md).
 
-**Windows:** extract `tailmix-windows-amd64.zip` (or `-arm64`) from this fork's
-[releases](https://github.com/ojkaas/tailmix/releases) and run `install.ps1`.
-It installs the `tailmixd` service and a tray app; add a tailnet from the tray
-(**Add tailnet…**) or with `tailmix ts login`. See the
-[Windows guide](docs/windows.md).
-
 ## Add another tailnet
 
 ```sh
-sudo tailmix profiles add work
-sudo tailmix ts -p work login
+sudo tsplex profiles add work
+sudo tsplex ts -p work login
 ```
 
-`tailmix ts` uses the only profile when there is one; with several, choose one
+`tsplex ts` uses the only profile when there is one; with several, choose one
 with `-p`. Rename the first profile with
-`sudo tailmix profiles rename default home`.
+`sudo tsplex profiles rename default home`.
 
 ## Routes and exit nodes
 
-For each destination, tailmix uses the first match:
+For each destination, tsplex uses the first match:
 
 1. **Peers** are reached through the tailnet they belong to.
 2. **Subnet routes** you accepted; the most specific one wins.
@@ -123,9 +115,9 @@ For each destination, tailmix uses the first match:
 No subnet routes are accepted until you ask:
 
 ```sh
-tailmix routes list --available                         # what each tailnet advertises
-sudo tailmix routes set -p work --accept-all=true       # accept all of work's routes
-sudo tailmix routes bind -p lab 10.20.0.0/16            # pin one prefix to lab
+tsplex routes list --available                         # what each tailnet advertises
+sudo tsplex routes set -p work --accept-all=true       # accept all of work's routes
+sudo tsplex routes bind -p lab 10.20.0.0/16            # pin one prefix to lab
 ```
 
 A pinned prefix overrides accept-all. If two tailnets advertise the same prefix
@@ -134,9 +126,9 @@ under accept-all, neither is used until you pin one.
 Select one exit node from any tailnet:
 
 ```sh
-tailmix exit-node list                                  # or: --filter Canada
-sudo tailmix exit-node set -p home gateway
-sudo tailmix exit-node clear
+tsplex exit-node list                                  # or: --filter Canada
+sudo tsplex exit-node set -p home gateway
+sudo tsplex exit-node clear
 ```
 
 `gateway` may be a short hostname, full DNS name, stable node ID, or Tailscale
@@ -148,10 +140,10 @@ Each tailnet's MagicDNS names work automatically. The exit node's tailnet
 answers names no other route covers.
 
 Use short names such as `ssh mybox` by adding a tailnet's MagicDNS suffix as a
-search domain. `tailmix dns search list` shows each profile's suffix:
+search domain. `tsplex dns search list` shows each profile's suffix:
 
 ```sh
-sudo tailmix dns search add example.ts.net
+sudo tsplex dns search add example.ts.net
 ```
 
 Add one suffix per tailnet; earlier entries win when a short name exists in
@@ -160,14 +152,14 @@ more than one.
 Send another DNS suffix to a tailnet, optionally as a search domain too:
 
 ```sh
-sudo tailmix dns routes bind -p work corp.example.com
-sudo tailmix dns search add corp.example.com
-sudo tailmix dns routes set -p work --accept-all=true   # or accept all of work's DNS routes
+sudo tsplex dns routes bind -p work corp.example.com
+sudo tsplex dns search add corp.example.com
+sudo tsplex dns routes set -p work --accept-all=true   # or accept all of work's DNS routes
 ```
 
 ## Overlapping addresses
 
-Two tailnets can use the same `100.x` address. tailmix gives every node and
+Two tailnets can use the same `100.x` address. tsplex gives every node and
 Tailscale Service a stable local address from `100.127.0.0/16` (and
 `fd6d:6e65:7400::/56` for IPv6), and rewrites packets as they enter and leave
 each tailnet. MagicDNS names resolve to these local addresses, so connect by
@@ -177,12 +169,12 @@ so ACLs work as usual.
 ## Everyday commands
 
 ```sh
-tailmix status                     # what is running and selected
-tailmix ts -p work ping printer    # any Tailscale CLI command, per profile
-sudo tailmix ts -p work set --ssh  # enable Tailscale SSH for one profile
-sudo tailmix down                  # pause every profile; survives reboots
-sudo tailmix up                    # resume them
-tailmix help                       # every command
+tsplex status                     # what is running and selected
+tsplex ts -p work ping printer    # any Tailscale CLI command, per profile
+sudo tsplex ts -p work set --ssh  # enable Tailscale SSH for one profile
+sudo tsplex down                  # pause every profile; survives reboots
+sudo tsplex up                    # resume them
+tsplex help                       # every command
 ```
 
 Read-only commands work without `sudo`. Policy changes apply immediately
@@ -190,44 +182,21 @@ without restarting other profiles.
 
 ## Updates
 
-Installs from `install.sh` update themselves. About daily, the daemon asks
-`https://tailmix.net/api/update` which release to run. tailmix.net rolls new
-releases out gradually and can pause or roll them back; when it names a
-release, the daemon downloads it from GitHub, verifies its checksum, and
-restarts. If tailmix.net is unreachable, nothing is installed.
-
-Each check sends the running tailmix version, a random installation ID
-created on the first check and kept in the daemon state, whether you started
-the check (`update check` or `update apply`), and Tailscale's host
-information for this machine, such as OS and version, hostname, CPU
-architecture, Go and Tailscale versions, distribution, and container or cloud
-environment. tailmix.net keeps the latest of these per installation ID and
-does not store IP addresses. Nothing is sent when automatic updates are
-disabled, except by an explicit `update check` or `update apply`.
-
-```sh
-tailmix update status
-sudo tailmix update apply
-sudo tailmix update disable           # or: enable
-```
-
-`update disable` stops automatic updates and the check-ins; it is the opt-out.
-
-Homebrew installs from source are updated by Homebrew instead. Windows
-installs do not update themselves; rerun `install.ps1` from a newer release.
+tsplex does not update itself and has no update server; the `tsplex update`
+commands report that. Install a newer version over the old one to upgrade.
 
 ## Shell completion
 
-Homebrew installs completions automatically. Otherwise, load them in your shell:
+Load completions in your shell:
 
 ```sh
-source <(tailmix completion bash)     # Bash
-source <(tailmix completion zsh)      # Zsh
-tailmix completion fish | source      # fish
+source <(tsplex completion bash)     # Bash
+source <(tsplex completion zsh)      # Zsh
+tsplex completion fish | source      # fish
 ```
 
 For PowerShell, run
-`tailmix completion powershell | Out-String | Invoke-Expression`.
+`tsplex completion powershell | Out-String | Invoke-Expression`.
 
 ## Documentation
 

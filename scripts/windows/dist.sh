@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the Windows distribution: tailmixd, tailmix and tailmix-tray for
+# Build the Windows distribution: tsplexd, tsplex and tsplex-tray for
 # amd64 and arm64, the matching wintun.dll, and the install scripts, zipped
 # per architecture under dist/.
 #
@@ -14,7 +14,7 @@ wintun_version=0.14.1
 wintun_sha256=07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51
 wintun_url="https://www.wintun.net/builds/wintun-$wintun_version.zip"
 
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/tailmix-windows.XXXXXX")
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/tsplex-windows.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 
 curl -fsSL -o "$tmp/wintun.zip" "$wintun_url"
@@ -34,20 +34,22 @@ version=$(printf '%s' "$version_ldflags" | sed -n 's/.*shortStamp=\([^ ]*\).*/\1
 mkdir -p dist
 
 for arch in ${*:-amd64 arm64}; do
-	stage="$tmp/tailmix-windows-$arch"
+	stage="$tmp/tsplex-windows-$arch"
 	mkdir -p "$stage"
 	GOOS=windows GOARCH=$arch CGO_ENABLED=0 go build -trimpath -ldflags "$version_ldflags" \
-		-o "$stage/" ./cmd/tailmixd ./cmd/tailmix
+		-o "$stage/tsplexd.exe" ./cmd/tailmixd
+	GOOS=windows GOARCH=$arch CGO_ENABLED=0 go build -trimpath -ldflags "$version_ldflags" \
+		-o "$stage/tsplex.exe" ./cmd/tailmix
 	GOOS=windows GOARCH=$arch CGO_ENABLED=0 go build -trimpath -ldflags "$version_ldflags -H windowsgui" \
-		-o "$stage/tailmix-tray.exe" ./cmd/tailmix-tray
+		-o "$stage/tsplex-tray.exe" ./cmd/tailmix-tray
 	cp "$tmp/wintun/bin/$arch/wintun.dll" "$stage/"
 	cp "$tmp/wintun/LICENSE.txt" "$stage/wintun-LICENSE.txt"
 	cp scripts/windows/install.ps1 scripts/windows/uninstall.ps1 "$stage/"
 	cp docs/windows.md "$stage/README.md"
 	cp LICENSE "$stage/LICENSE.txt"
 	cp licenses/tailmix.md "$stage/THIRD-PARTY-LICENSES.md"
-	archive="$root/dist/tailmix-windows-$arch.zip"
+	archive="$root/dist/tsplex-windows-$arch.zip"
 	rm -f "$archive"
-	(cd "$tmp" && zip -qr "$archive" "tailmix-windows-$arch")
+	(cd "$tmp" && zip -qr "$archive" "tsplex-windows-$arch")
 	echo "built $archive ($version)"
 done

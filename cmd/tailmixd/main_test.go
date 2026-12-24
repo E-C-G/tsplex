@@ -16,7 +16,7 @@ func TestVersion(t *testing.T) {
 	if err := run(context.Background(), []string{"--version"}, &stdout, &stderr); err != nil {
 		t.Fatal(err)
 	}
-	want := tailmixversion.GetMeta().Format("tailmixd") + "\n"
+	want := tailmixversion.GetMeta().Format("tsplexd") + "\n"
 	if got := stdout.String(); got != want {
 		t.Fatalf("version output = %q, want %q", got, want)
 	}
@@ -42,7 +42,7 @@ func TestParseProfileSpecUsesMagicDNSSuffixAndAuthKeyEnv(t *testing.T) {
 }
 
 func TestParseProfileSpecRejectsHostname(t *testing.T) {
-	if _, err := parseProfileSpec("id=work,hostname=tailmix-work"); err == nil {
+	if _, err := parseProfileSpec("id=work,hostname=tsplex-work"); err == nil {
 		t.Fatal("removed hostname field unexpectedly accepted")
 	}
 }
@@ -71,7 +71,7 @@ func TestResolveProfilesMergesFlagsWithPersistentState(t *testing.T) {
 		Profiles: []state.Profile{{
 			ID:             "work",
 			Alias:          "old",
-			StateDir:       "/var/lib/tailmix/work",
+			StateDir:       "/var/lib/tsplex/work",
 			MagicDNSSuffix: "old.ts.net",
 		}},
 	}, []profileSpec{{
@@ -92,7 +92,7 @@ func TestResolveProfilesMergesFlagsWithPersistentState(t *testing.T) {
 	if got[0].State.ID == "work" {
 		work = got[0]
 	}
-	if work.State.Alias != "work" || work.State.StateDir != "/var/lib/tailmix/work" {
+	if work.State.Alias != "work" || work.State.StateDir != "/var/lib/tsplex/work" {
 		t.Fatalf("merged work profile = %+v", work.State)
 	}
 	if work.State.MagicDNSSuffix != "new.ts.net" || work.AuthKeyEnv != "WORK_AUTHKEY" {

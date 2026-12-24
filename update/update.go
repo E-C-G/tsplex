@@ -1,5 +1,6 @@
 // Package update installs paired tailmix releases published by GoReleaser.
-// The tailmix.net update server decides which release each installation runs.
+// An update server decides which release each installation runs; tsplex has none
+// yet, so the package stays idle unless a ServerURL is given.
 package update
 
 import (
@@ -28,19 +29,24 @@ import (
 )
 
 const (
-	// defaultServerURL is the tailmix.net endpoint that names the release each
-	// installation should run.
-	defaultServerURL = "https://tailmix.net/api/update"
+	// defaultServerURL names the release each installation should run. tsplex
+	// has no update server, so it is empty: nothing contacts tailmix.net, whose
+	// answers name tailmix releases.
+	defaultServerURL = ""
 	// defaultReleaseURL is the base URL of the GitHub release downloads.
-	defaultReleaseURL = "https://github.com/maisem/tailmix/releases/download"
+	defaultReleaseURL = "https://github.com/E-C-G/tsplex/releases/download"
 )
+
+// ErrNoServer reports that no update server is configured.
+var ErrNoServer = errors.New("tsplex has no update server; install a newer release to update")
 
 type HTTPDoer interface {
 	Do(*http.Request) (*http.Response, error)
 }
 
 // Client asks the update server which release to run and installs it.
-// ServerURL and ReleaseURL default to tailmix.net and GitHub releases.
+// ReleaseURL defaults to GitHub releases; without a ServerURL, Check and Apply
+// return ErrNoServer.
 type Client struct {
 	HTTP                                      HTTPDoer
 	ServerURL, ReleaseURL, Root, GOOS, GOARCH string
@@ -98,6 +104,9 @@ func (c Client) defaults() Client {
 // server may name an older release to roll an installation back.
 func (c Client) Check(ctx context.Context, q Query) (Release, bool, error) {
 	c = c.defaults()
+	if c.ServerURL == "" {
+		return Release{}, false, ErrNoServer
+	}
 	body, err := json.Marshal(serverRequest{
 		V:         1,
 		Version:   q.Version,
@@ -136,7 +145,7 @@ func (c Client) Check(ctx context.Context, q Query) (Release, bool, error) {
 		suffix = ".zip"
 	}
 	base := strings.TrimSuffix(c.ReleaseURL, "/") + "/" + version + "/"
-	name := "tailmix_" + c.GOOS + "_" + c.GOARCH + suffix
+	name := "tsplex_" + c.GOOS + "_" + c.GOARCH + suffix
 	return Release{
 		Version:      version,
 		ArchiveURL:   base + name,
@@ -281,7 +290,7 @@ func (c Client) get(ctx context.Context, url string) ([]byte, error) {
 }
 
 func (c Client) do(req *http.Request) ([]byte, error) {
-	req.Header.Set("User-Agent", "tailmix-updater")
+	req.Header.Set("User-Agent", "tsplex-updater")
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		return nil, err
@@ -317,7 +326,7 @@ func verifyChecksum(name string, data, sums []byte) error {
 }
 
 func extractPair(dir, name string, data []byte) error {
-	wanted := map[string]bool{"tailmix": false, "tailmixd": false}
+	wanted := map[string]bool{"tsplex": false, "tsplexd": false}
 	if strings.HasSuffix(name, ".zip") {
 		zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 		if err != nil {
@@ -399,7 +408,7 @@ func validatePair(dir, goos string) error {
 	if goos == "windows" {
 		suffix = ".exe"
 	}
-	for _, n := range []string{"tailmix" + suffix, "tailmixd" + suffix} {
+	for _, n := range []string{"tsplex" + suffix, "tsplexd" + suffix} {
 		if _, err := os.Stat(filepath.Join(dir, n)); err != nil {
 			return err
 		}

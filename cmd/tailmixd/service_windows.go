@@ -18,7 +18,7 @@ import (
 
 // windowsServiceName is the Service Control Manager name that the installer
 // registers tailmixd under.
-const windowsServiceName = "tailmixd"
+const windowsServiceName = "tsplexd"
 
 // maxServiceLogSize bounds the service log; a larger log is rotated to
 // tailmixd.log.1 when the service starts.
@@ -29,9 +29,9 @@ func platformDataDir() string { return defaultDataDir() }
 
 func defaultDataDir() string {
 	if dir := os.Getenv("ProgramData"); dir != "" {
-		return filepath.Join(dir, "tailmix")
+		return filepath.Join(dir, "tsplex")
 	}
-	return filepath.Join(`C:\ProgramData`, "tailmix")
+	return filepath.Join(`C:\ProgramData`, "tsplex")
 }
 
 // platformMain runs tailmixd under the Windows Service Control Manager when
@@ -41,7 +41,7 @@ func platformMain(run func(ctx context.Context, stdout, stderr io.Writer) error)
 	if err != nil || !isService {
 		return false, err
 	}
-	logFile, err := openServiceLog(filepath.Join(defaultDataDir(), "tailmixd.log"))
+	logFile, err := openServiceLog(filepath.Join(defaultDataDir(), "tsplexd.log"))
 	if err != nil {
 		return true, err
 	}
@@ -67,13 +67,13 @@ func (s *windowsService) Execute(_ []string, requests <-chan svc.ChangeRequest, 
 	done := make(chan error, 1)
 	go func() { done <- s.run(ctx, s.log, s.log) }()
 	status <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
-	fmt.Fprintf(s.log, "%s tailmixd service started\n", time.Now().Format(time.RFC3339))
+	fmt.Fprintf(s.log, "%s tsplexd service started\n", time.Now().Format(time.RFC3339))
 	for {
 		select {
 		case err := <-done:
 			s.err = err
 			if err != nil {
-				fmt.Fprintf(s.log, "%s tailmixd exited: %v\n", time.Now().Format(time.RFC3339), err)
+				fmt.Fprintf(s.log, "%s tsplexd exited: %v\n", time.Now().Format(time.RFC3339), err)
 				// A non-zero exit code lets the SCM recovery policy restart us.
 				return true, 1
 			}
@@ -88,7 +88,7 @@ func (s *windowsService) Execute(_ []string, requests <-chan svc.ChangeRequest, 
 				select {
 				case s.err = <-done:
 				case <-time.After(20 * time.Second):
-					fmt.Fprintf(s.log, "%s tailmixd did not stop within 20s\n", time.Now().Format(time.RFC3339))
+					fmt.Fprintf(s.log, "%s tsplexd did not stop within 20s\n", time.Now().Format(time.RFC3339))
 				}
 				return false, 0
 			}
@@ -112,7 +112,7 @@ func checkPlatformPrivileges() error {
 	if windows.GetCurrentProcessToken().IsElevated() {
 		return nil
 	}
-	return errors.New("tailmixd must run as Administrator or as the tailmixd Windows service")
+	return errors.New("tsplexd must run as Administrator or as the tsplexd Windows service")
 }
 
 // secureStateDir restricts the default data directory when the state file
@@ -194,5 +194,19 @@ func checkTrustedOwner(dir string) error {
 		return nil
 	}
 	return fmt.Errorf("refusing to use %s: it is owned by %v, not Administrators or LocalSystem; "+
-		"if you did not create it, delete it and restart tailmixd", dir, owner)
+		"if you did not create it, delete it and restart tsplexd", dir, owner)
+}
+
+// checkImportSource fails unless dir is a plain directory owned by
+// Administrators or LocalSystem. Any user may create folders in ProgramData,
+// so another owner could be planting networks for tsplexd to join.
+func checkImportSource(dir string) error {
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+		return fmt.Errorf("refusing to import %s: it is not a plain directory", dir)
+	}
+	return checkTrustedOwner(dir)
 }

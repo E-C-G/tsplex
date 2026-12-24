@@ -1,15 +1,15 @@
 <#
 .SYNOPSIS
-Removes tailmix from Windows.
+Removes tsplex from Windows.
 
 .DESCRIPTION
-Stops and deletes the tailmixd service, closes the tray app, and removes the
+Stops and deletes the tsplexd service, closes the tray app, and removes the
 program files, PATH entry, firewall rule and run-at-login entry. Stopping the
-service removes tailmix's network adapter, routes and DNS rules.
+service removes tsplex's network adapter, routes and DNS rules.
 
 .PARAMETER Purge
-Also delete %ProgramData%\tailmix, which holds every tailnet's node keys and
-login state, and tailmix's registry key. Without it a reinstall keeps your
+Also delete %ProgramData%\tsplex, which holds every tailnet's node keys and
+login state, and tsplex's registry key. Without it a reinstall keeps your
 tailnets logged in.
 #>
 [CmdletBinding()]
@@ -27,25 +27,25 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
     exit $process.ExitCode
 }
 
-$installDir = Join-Path $env:ProgramFiles 'tailmix'
-$serviceName = 'tailmixd'
+$installDir = Join-Path $env:ProgramFiles 'tsplex'
+$serviceName = 'tsplexd'
 
-Get-Process -Name 'tailmix-tray' -ErrorAction SilentlyContinue | Stop-Process -Force
-Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'tailmix-tray' -ErrorAction SilentlyContinue
+Get-Process -Name 'tsplex-tray' -ErrorAction SilentlyContinue | Stop-Process -Force
+Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'tsplex-tray' -ErrorAction SilentlyContinue
 
 $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
 if ($service) {
     if ($service.Status -ne 'Stopped') {
-        Write-Host 'Stopping the tailmixd service...'
+        Write-Host 'Stopping the tsplexd service...'
         Stop-Service -Name $serviceName -Force
         $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
     }
     & sc.exe delete $serviceName | Out-Null
 }
 
-# tailmixd removes its NRPT (DNS policy) rules when it stops cleanly. Remove
-# any that a crash left behind; tailmix lists the rules it owns in its key.
-$ownedRules = (Get-ItemProperty -Path 'HKLM:\SOFTWARE\tailmix' -Name 'NRPTRuleIDs' -ErrorAction SilentlyContinue).NRPTRuleIDs
+# tsplexd removes its NRPT (DNS policy) rules when it stops cleanly. Remove
+# any that a crash left behind; tsplex lists the rules it owns in its key.
+$ownedRules = (Get-ItemProperty -Path 'HKLM:\SOFTWARE\tsplex' -Name 'NRPTRuleIDs' -ErrorAction SilentlyContinue).NRPTRuleIDs
 foreach ($rule in @($ownedRules)) {
     if (-not $rule) { continue }
     foreach ($base in @(
@@ -54,9 +54,9 @@ foreach ($rule in @($ownedRules)) {
         Remove-Item -Recurse -Force -Path (Join-Path $base $rule) -ErrorAction SilentlyContinue
     }
 }
-Remove-ItemProperty -Path 'HKLM:\SOFTWARE\tailmix' -Name 'NRPTRuleIDs' -ErrorAction SilentlyContinue
+Remove-ItemProperty -Path 'HKLM:\SOFTWARE\tsplex' -Name 'NRPTRuleIDs' -ErrorAction SilentlyContinue
 
-Get-NetFirewallRule -DisplayName 'tailmix (tailmixd)' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+Get-NetFirewallRule -DisplayName 'tsplex (tsplexd)' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
 
 $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
 $entries = $machinePath -split ';' | Where-Object { $_ -and $_ -ne $installDir }
@@ -69,12 +69,12 @@ if (Test-Path $installDir) {
 }
 
 if ($Purge) {
-    Write-Host 'Removing tailmix state...'
-    Remove-Item -Recurse -Force -Path (Join-Path $env:ProgramData 'tailmix') -ErrorAction SilentlyContinue
-    Remove-Item -Recurse -Force -Path 'HKLM:\SOFTWARE\tailmix' -ErrorAction SilentlyContinue
+    Write-Host 'Removing tsplex state...'
+    Remove-Item -Recurse -Force -Path (Join-Path $env:ProgramData 'tsplex') -ErrorAction SilentlyContinue
+    Remove-Item -Recurse -Force -Path 'HKLM:\SOFTWARE\tsplex' -ErrorAction SilentlyContinue
 }
 
-Write-Host 'tailmix has been removed.'
+Write-Host 'tsplex has been removed.'
 if (-not $Purge) {
-    Write-Host "Tailnet state was kept in $env:ProgramData\tailmix; rerun with -Purge to delete it."
+    Write-Host "Tailnet state was kept in $env:ProgramData\tsplex; rerun with -Purge to delete it."
 }

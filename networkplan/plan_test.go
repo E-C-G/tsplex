@@ -16,17 +16,17 @@ import (
 
 func TestConfigureSyntheticPoolsUsesPersistedValuesAndDefaults(t *testing.T) {
 	for _, test := range []struct{ name, saved, override, want string }{
-		{"fresh", "", "", "100.127.0.0/16"},
+		{"fresh", "", "", "100.126.0.0/16"},
 		{"saved-normalized", "10.42.1.7/16", "", "10.42.0.0/16"},
-		{"saved-legacy", "100.127.0.0/24", "", "100.127.0.0/24"},
-		{"explicit-legacy", "", "100.127.0.0/24", "100.127.0.0/24"},
+		{"saved-legacy", "100.126.0.0/24", "", "100.126.0.0/24"},
+		{"explicit-legacy", "", "100.126.0.0/24", "100.126.0.0/24"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			st := state.State{SyntheticPool: test.saved}
 			if err := ConfigureSyntheticPools(&st, test.override, ""); err != nil {
 				t.Fatal(err)
 			}
-			if st.SyntheticPool != test.want || st.SyntheticPoolV6 != "fd6d:6e65:7400::/56" {
+			if st.SyntheticPool != test.want || st.SyntheticPoolV6 != "fd74:7370:6c78::/56" {
 				t.Fatalf("pools = %q, %q; want %q and the IPv6 default", st.SyntheticPool, st.SyntheticPoolV6, test.want)
 			}
 		})
@@ -44,20 +44,20 @@ func TestConfigureSyntheticPoolsOverrideDiscardsChangedFamilyLeasesAndNAT(t *tes
 		ProfileID:   "home",
 		NodeID:      "colliding-v4",
 		CanonicalIP: netip.MustParseAddr("100.64.0.1"),
-		EffectiveIP: netip.MustParseAddr("100.127.0.1"),
+		EffectiveIP: netip.MustParseAddr("100.126.0.1"),
 	}
 	syntheticV6 := state.EffectiveLease{
 		ProfileID:   "home",
 		NodeID:      "colliding-v6",
 		CanonicalIP: netip.MustParseAddr("fd7a:115c:a1e0::1"),
-		EffectiveIP: netip.MustParseAddr("fd6d:6e65:7400::1"),
+		EffectiveIP: netip.MustParseAddr("fd74:7370:6c78::1"),
 	}
 	st := state.State{
 		SyntheticPool:   DefaultSyntheticPool,
 		SyntheticPoolV6: DefaultSyntheticPoolV6,
-		NATIP:           netip.MustParseAddr("100.127.0.2"),
-		NATIPv6:         netip.MustParseAddr("fd6d:6e65:7400::2"),
-		DNSIP:           netip.MustParseAddr("100.127.0.53"),
+		NATIP:           netip.MustParseAddr("100.126.0.2"),
+		NATIPv6:         netip.MustParseAddr("fd74:7370:6c78::2"),
+		DNSIP:           netip.MustParseAddr("100.126.0.53"),
 		Leases:          []state.EffectiveLease{canonicalV4, syntheticV4, syntheticV6},
 	}
 	if err := ConfigureSyntheticPools(&st, "10.250.1.9/16", ""); err != nil {
@@ -69,7 +69,7 @@ func TestConfigureSyntheticPoolsOverrideDiscardsChangedFamilyLeasesAndNAT(t *tes
 	if len(st.Leases) != 1 || st.Leases[0] != syntheticV6 {
 		t.Fatalf("leases after IPv4 pool change = %+v, want only IPv6 lease", st.Leases)
 	}
-	if st.NATIP.IsValid() || st.DNSIP.IsValid() || st.NATIPv6 != netip.MustParseAddr("fd6d:6e65:7400::2") {
+	if st.NATIP.IsValid() || st.DNSIP.IsValid() || st.NATIPv6 != netip.MustParseAddr("fd74:7370:6c78::2") {
 		t.Fatalf("reserved addresses after IPv4 pool change = NAT %v DNS %v IPv6 NAT %v", st.NATIP, st.DNSIP, st.NATIPv6)
 	}
 }
@@ -98,9 +98,9 @@ func TestConfigureSyntheticPoolsRejectsInvalidOverrides(t *testing.T) {
 func TestEnsureNATIPsSkipsAndMigratesPrefixBase(t *testing.T) {
 	st := state.State{
 		SyntheticPool:   "10.250.0.0/29",
-		SyntheticPoolV6: "fd6d:6e65:7400::/125",
+		SyntheticPoolV6: "fd74:7370:6c78::/125",
 		NATIP:           netip.MustParseAddr("10.250.0.0"),
-		NATIPv6:         netip.MustParseAddr("fd6d:6e65:7400::"),
+		NATIPv6:         netip.MustParseAddr("fd74:7370:6c78::"),
 		Leases: []state.EffectiveLease{{
 			ProfileID:   "work",
 			NodeID:      "peer-v4",
@@ -110,7 +110,7 @@ func TestEnsureNATIPsSkipsAndMigratesPrefixBase(t *testing.T) {
 			ProfileID:   "work",
 			NodeID:      "peer-v6",
 			CanonicalIP: netip.MustParseAddr("fd7a:115c:a1e0::2"),
-			EffectiveIP: netip.MustParseAddr("fd6d:6e65:7400::1"),
+			EffectiveIP: netip.MustParseAddr("fd74:7370:6c78::1"),
 		}},
 	}
 
@@ -120,7 +120,7 @@ func TestEnsureNATIPsSkipsAndMigratesPrefixBase(t *testing.T) {
 	if want := netip.MustParseAddr("10.250.0.2"); st.NATIP != want {
 		t.Fatalf("migrated IPv4 NAT address = %v, want %v", st.NATIP, want)
 	}
-	if want := netip.MustParseAddr("fd6d:6e65:7400::2"); st.NATIPv6 != want {
+	if want := netip.MustParseAddr("fd74:7370:6c78::2"); st.NATIPv6 != want {
 		t.Fatalf("migrated IPv6 NAT address = %v, want %v", st.NATIPv6, want)
 	}
 	if want := netip.MustParseAddr("10.250.0.3"); st.DNSIP != want {
@@ -131,7 +131,7 @@ func TestEnsureNATIPsSkipsAndMigratesPrefixBase(t *testing.T) {
 func TestEnsureHostIPsPrefersAndPersistsPoolOffset53(t *testing.T) {
 	st := state.State{
 		SyntheticPool:   "10.250.0.0/24",
-		SyntheticPoolV6: "fd6d:6e65:7400::/120",
+		SyntheticPoolV6: "fd74:7370:6c78::/120",
 	}
 	if err := EnsureHostIPs(&st); err != nil {
 		t.Fatal(err)
@@ -157,7 +157,7 @@ func TestEnsureHostIPsPrefersAndPersistsPoolOffset53(t *testing.T) {
 func TestEnsureHostIPsFallsBackWhenPoolOffset53IsLeased(t *testing.T) {
 	st := state.State{
 		SyntheticPool:   "10.250.0.0/24",
-		SyntheticPoolV6: "fd6d:6e65:7400::/120",
+		SyntheticPoolV6: "fd74:7370:6c78::/120",
 		Leases: []state.EffectiveLease{{
 			ProfileID:   "work",
 			NodeID:      "peer",
@@ -213,7 +213,7 @@ func TestLeasesRoundTripThroughStateShape(t *testing.T) {
 			NodeID:      "node",
 			CanonicalIP: netip.MustParseAddr("100.64.0.1"),
 		},
-		EffectiveIP: netip.MustParseAddr("100.127.0.1"),
+		EffectiveIP: netip.MustParseAddr("100.126.0.1"),
 	}
 	got := LeasesFromState(LeasesToState([]effectiveip.Lease{lease}))
 	if len(got) != 1 || got[0] != lease {
@@ -227,16 +227,16 @@ func TestBuildPreservesDormantLeases(t *testing.T) {
 		ProfileID:   "work",
 		NodeID:      "offline-peer",
 		CanonicalIP: netip.MustParseAddr("100.64.0.20"),
-		EffectiveIP: netip.MustParseAddr("100.127.0.20"),
+		EffectiveIP: netip.MustParseAddr("100.126.0.20"),
 	}
 	superseded := dormant
-	superseded.EffectiveIP = netip.MustParseAddr("100.127.0.21")
+	superseded.EffectiveIP = netip.MustParseAddr("100.126.0.21")
 	mixedFamily := dormant
 	mixedFamily.NodeID = "broken"
-	mixedFamily.EffectiveIP = netip.MustParseAddr("fd6d:6e65:7400::20")
+	mixedFamily.EffectiveIP = netip.MustParseAddr("fd74:7370:6c78::20")
 	st := state.State{
-		SyntheticPool:   "100.127.0.0/24",
-		SyntheticPoolV6: "fd6d:6e65:7400::/120",
+		SyntheticPool:   "100.126.0.0/24",
+		SyntheticPoolV6: "fd74:7370:6c78::/120",
 		Leases:          []state.EffectiveLease{mixedFamily, superseded, dormant},
 	}
 	statuses := []tailmixprofile.Status{{
@@ -274,8 +274,8 @@ func TestBuildSynthesizesIPv6CollisionsFromIPv6Pool(t *testing.T) {
 		}},
 	}}
 	plan, err := build(state.State{
-		SyntheticPool:   "100.127.0.0/24",
-		SyntheticPoolV6: "fd6d:6e65:7400::/120",
+		SyntheticPool:   "100.126.0.0/24",
+		SyntheticPoolV6: "fd74:7370:6c78::/120",
 	}, statuses)
 	if err != nil {
 		t.Fatal(err)
@@ -307,8 +307,8 @@ func TestTunConfigUsesSharedNATRouteSource(t *testing.T) {
 		}},
 	}}
 	plan, err := build(state.State{
-		SyntheticPool:   "100.127.0.0/24",
-		SyntheticPoolV6: "fd6d:6e65:7400::/120",
+		SyntheticPool:   "100.126.0.0/24",
+		SyntheticPoolV6: "fd74:7370:6c78::/120",
 	}, statuses)
 	if err != nil {
 		t.Fatal(err)
@@ -352,7 +352,7 @@ func TestTunDNSConfigUsesEffectiveAddresses(t *testing.T) {
 		ProfileID:      "home",
 		MagicDNSSuffix: "home.ts.net",
 		SelfNodeID:     "home-self",
-		SelfDNSName:    "tailmix.home.ts.net",
+		SelfDNSName:    "tsplex.home.ts.net",
 		SelfIPs:        []netip.Addr{canonicalSelf},
 		Peers: []tailmixprofile.PeerStatus{{
 			NodeID:       "home-peer",
@@ -363,7 +363,7 @@ func TestTunDNSConfigUsesEffectiveAddresses(t *testing.T) {
 		ProfileID:      "work",
 		MagicDNSSuffix: "work.ts.net",
 		SelfNodeID:     "work-self",
-		SelfDNSName:    "tailmix.work.ts.net",
+		SelfDNSName:    "tsplex.work.ts.net",
 		SelfIPs:        []netip.Addr{canonicalSelf},
 		Peers: []tailmixprofile.PeerStatus{{
 			NodeID:       "work-peer",
@@ -372,8 +372,8 @@ func TestTunDNSConfigUsesEffectiveAddresses(t *testing.T) {
 		}},
 	}}
 	plan, err := build(state.State{
-		SyntheticPool:   "100.127.0.0/24",
-		SyntheticPoolV6: "fd6d:6e65:7400::/120",
+		SyntheticPool:   "100.126.0.0/24",
+		SyntheticPoolV6: "fd74:7370:6c78::/120",
 	}, statuses)
 	if err != nil {
 		t.Fatal(err)
@@ -407,7 +407,7 @@ func TestTunDNSConfigUsesEffectiveAddresses(t *testing.T) {
 	if len(wantByName) != 0 {
 		t.Fatalf("missing peer MagicDNS records: %v", wantByName)
 	}
-	if !hasDNSRecord(records, "tailmix.home.ts.net", st.NATIP) || !hasDNSRecord(records, "tailmix.work.ts.net", st.NATIP) {
+	if !hasDNSRecord(records, "tsplex.home.ts.net", st.NATIP) || !hasDNSRecord(records, "tsplex.work.ts.net", st.NATIP) {
 		t.Fatalf("self MagicDNS records do not point at shared NAT IP %v: %v", st.NATIP, records)
 	}
 }
@@ -447,7 +447,7 @@ func TestTUNPlanTreatsServicesLikeNodesAcrossProfiles(t *testing.T) {
 	}
 	plan, err := build(state.State{
 		SyntheticPool:   "10.250.0.0/24",
-		SyntheticPoolV6: "fd6d:6e65:7400::/120",
+		SyntheticPoolV6: "fd74:7370:6c78::/120",
 	}, statuses)
 	if err != nil {
 		t.Fatal(err)
@@ -516,7 +516,7 @@ func TestTUNPlanTreatsServicesLikeNodesAcrossProfiles(t *testing.T) {
 func TestTUNPlanKeepsMagicDNSMoreSpecificThanExplicitDefault(t *testing.T) {
 	st := state.State{
 		SyntheticPool:   "10.250.0.0/16",
-		SyntheticPoolV6: "fd6d:6e65:7400::/120",
+		SyntheticPoolV6: "fd74:7370:6c78::/120",
 		Profiles: []state.Profile{
 			{ID: "home", Name: "home"},
 			{ID: "work", Name: "work"},
@@ -531,7 +531,7 @@ func TestTUNPlanKeepsMagicDNSMoreSpecificThanExplicitDefault(t *testing.T) {
 			BackendState:   "Running",
 			MagicDNSSuffix: "home.example",
 			SelfNodeID:     "home-self",
-			SelfDNSName:    "tailmix-home.home.example",
+			SelfDNSName:    "tsplex-home.home.example",
 			SelfIPs:        []netip.Addr{netip.MustParseAddr("100.64.0.1")},
 		},
 		{
@@ -547,7 +547,7 @@ func TestTUNPlanKeepsMagicDNSMoreSpecificThanExplicitDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !hasDNSRecord(plan.DNSConfig.Records, "tailmix-home.home.example", plan.State.NATIP) {
+	if !hasDNSRecord(plan.DNSConfig.Records, "tsplex-home.home.example", plan.State.NATIP) {
 		t.Fatalf("MagicDNS record was dropped by the default route: %v", plan.DNSConfig.Records)
 	}
 	if len(plan.DNSConfig.Routes) != 2 ||
@@ -560,7 +560,7 @@ func TestTUNPlanKeepsMagicDNSMoreSpecificThanExplicitDefault(t *testing.T) {
 func TestTUNPlanTracksPeerAddAndRemoveAcrossNetmapUpdates(t *testing.T) {
 	baseState := state.State{
 		SyntheticPool:   "10.250.0.0/16",
-		SyntheticPoolV6: "fd6d:6e65:7400::/120",
+		SyntheticPoolV6: "fd74:7370:6c78::/120",
 		Profiles:        []state.Profile{{ID: "home", Alias: "home"}},
 		Leases: []state.EffectiveLease{{
 			ProfileID:   "home",
@@ -578,7 +578,7 @@ func TestTUNPlanTracksPeerAddAndRemoveAcrossNetmapUpdates(t *testing.T) {
 		ProfileID:      "home",
 		MagicDNSSuffix: "home.example",
 		SelfNodeID:     "home-self",
-		SelfDNSName:    "tailmix-home.home.example",
+		SelfDNSName:    "tsplex-home.home.example",
 		SelfIPs: []netip.Addr{
 			netip.MustParseAddr("100.64.0.1"),
 			netip.MustParseAddr("fd7a:115c:a1e0::1"),
@@ -622,7 +622,7 @@ func TestTUNPlanTracksPeerAddAndRemoveAcrossNetmapUpdates(t *testing.T) {
 	if !netip.MustParsePrefix("10.250.0.0/16").Contains(peerV4) || peerV4 == canonicalV4 {
 		t.Fatalf("peer IPv4 effective IP = %v, want address from configured pool", peerV4)
 	}
-	if !netip.MustParsePrefix("fd6d:6e65:7400::/120").Contains(peerV6) || peerV6 == canonicalV6 {
+	if !netip.MustParsePrefix("fd74:7370:6c78::/120").Contains(peerV6) || peerV6 == canonicalV6 {
 		t.Fatalf("peer IPv6 effective IP = %v, want address from configured pool", peerV6)
 	}
 	if !hasDNSRecord(added.DNSConfig.Records, "peer.home.example", peerV4) || !hasDNSRecord(added.DNSConfig.Records, "peer.home.example", peerV6) {
@@ -650,7 +650,7 @@ func TestTUNPlanTracksPeerAddAndRemoveAcrossNetmapUpdates(t *testing.T) {
 func TestTUNPlanInstallsSelectedExitNodeDefaults(t *testing.T) {
 	st := state.State{
 		SyntheticPool:   "10.250.0.0/16",
-		SyntheticPoolV6: "fd6d:6e65:7400::/120",
+		SyntheticPoolV6: "fd74:7370:6c78::/120",
 		Profiles:        []state.Profile{{ID: "work", Name: "work"}},
 		ExitNode: &state.ExitNode{
 			ProfileID: "work",
@@ -738,15 +738,15 @@ func hasDNSRecord(records []tailmixdns.Record, name string, ip netip.Addr) bool 
 
 func TestTUNPlanRoutesDormantLeasesToDropEvenWithExitFallback(t *testing.T) {
 	st := state.State{
-		SyntheticPool: "100.127.0.0/24", SyntheticPoolV6: "fd6d:6e65:7400::/56",
+		SyntheticPool: "100.126.0.0/24", SyntheticPoolV6: "fd74:7370:6c78::/56",
 		Leases: []state.EffectiveLease{{
 			ProfileID: "gone", NodeID: "peer",
 			CanonicalIP: netip.MustParseAddr("100.64.0.2"),
-			EffectiveIP: netip.MustParseAddr("100.127.0.3"),
+			EffectiveIP: netip.MustParseAddr("100.126.0.3"),
 		}, {
 			ProfileID: "gone", NodeID: "peer",
 			CanonicalIP: netip.MustParseAddr("fd7a:115c:a1e0::2"),
-			EffectiveIP: netip.MustParseAddr("fd6d:6e65:7400::3"),
+			EffectiveIP: netip.MustParseAddr("fd74:7370:6c78::3"),
 		}},
 	}
 	// No usable profile, including no IPv6 self: dormant host routes still

@@ -74,7 +74,7 @@ func runCompletion(ctx context.Context, socketDir string, args []string, deps de
 
 func writeCompletionScript(w io.Writer, shell string) error {
 	const (
-		name    = "tailmix"
+		name    = "tsplex"
 		command = "completion __complete --"
 	)
 	switch shell {
@@ -339,7 +339,7 @@ func completionCommandTree() *completionCommand {
 	}
 	jsonFlag := func() completionFlag { return flag("Write JSON output", completionNoValue, "--json") }
 	profileFlag := func() completionFlag {
-		return flag("Select a tailmix profile", completionProfile, "-p", "--profile")
+		return flag("Select a tsplex profile", completionProfile, "-p", "--profile")
 	}
 	leaf := func(name, description string, flags []completionFlag, arguments ...completionValueKind) *completionCommand {
 		return &completionCommand{name: name, description: description, flags: flags, arguments: arguments}
@@ -440,7 +440,7 @@ func completionCommandTree() *completionCommand {
 	}
 
 	return &completionCommand{
-		name:  "tailmix",
+		name:  "tsplex",
 		flags: []completionFlag{flag("Use a different daemon socket directory", completionDirectory, "--socket-dir")},
 		subcommands: []*completionCommand{
 			{name: "status", description: "Show active profiles and accepted network policy", flags: []completionFlag{jsonFlag()}, help: true},
@@ -455,7 +455,7 @@ func completionCommandTree() *completionCommand {
 			tailscaleCompletionCommand("tailscale", "Run an upstream Tailscale command for one profile", profileFlag()),
 			tailscaleCompletionCommand("ts", "Shortcut for tailscale", profileFlag()),
 			completion,
-			{name: "version", description: "Show the tailmix build version", help: true},
+			{name: "version", description: "Show the tsplex build version", help: true},
 			leaf("help", "Show root help", nil),
 		},
 	}
@@ -480,13 +480,13 @@ func tailscaleCompletionCommand(name, description string, profileFlag completion
 }
 
 const completionHelp = `Usage:
-  tailmix completion bash
-  tailmix completion zsh
-  tailmix completion fish
-  tailmix completion powershell
-  tailmix completion pwsh
+  tsplex completion bash
+  tsplex completion zsh
+  tsplex completion fish
+  tsplex completion powershell
+  tsplex completion pwsh
 
 Generate a completion script for the selected shell. The scripts complete
-tailmix commands and flags, configured profile names, and delegated Tailscale
+tsplex commands and flags, configured profile names, and delegated Tailscale
 commands after a profile has been selected.
 `

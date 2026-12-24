@@ -302,7 +302,7 @@ func (s *supervisor) requireDaemonUpLocked() error {
 	if !s.st.Down {
 		return nil
 	}
-	return controlapi.NewError("daemon_down", "tailmix is down; run \"tailmix up\" first")
+	return controlapi.NewError("daemon_down", "tsplex is down; run \"tsplex up\" first")
 }
 
 func (s *supervisor) startAggregateLocked() error {
@@ -378,7 +378,7 @@ func (s *supervisor) startProfileLockedWithWireGuardTransition(configured state.
 	rp := runtimeProfile{State: configured, AuthKeyEnv: authKeyEnv}
 	var profileTUN *tunmux.ChanTUN
 	if s.cfg.Mode == "tun" {
-		profileTUN = tunmux.NewChanTUN("tailmix-"+dnsLabel(configured.ID), s.profileTUNQueuesLocked())
+		profileTUN = tunmux.NewChanTUN("tsplex-"+dnsLabel(configured.ID), s.profileTUNQueuesLocked())
 		rp.Tun = profileTUN
 	}
 	switch configured.Kind {

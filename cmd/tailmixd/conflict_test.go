@@ -16,11 +16,11 @@ func TestOtherTailscaleInterfaces(t *testing.T) {
 		{Name: "eth0", Addrs: []netip.Prefix{p("192.0.2.10/24")}},
 		// A carrier CGNAT uplink is not a Tailscale node address.
 		{Name: "wwan0", Addrs: []netip.Prefix{p("100.70.1.2/10")}},
-		{Name: "tailmix0", Addrs: []netip.Prefix{p("100.127.0.1/32"), p("fd7a:115c:a1e0::1/128")}},
+		{Name: "tsplex0", Addrs: []netip.Prefix{p("100.127.0.1/32"), p("fd7a:115c:a1e0::1/128")}},
 		{Name: "tailscale0", Addrs: []netip.Prefix{p("100.101.102.103/32")}},
 		{Name: "utun4", Addrs: []netip.Prefix{p("fe80::1/64"), p("fd7a:115c:a1e0::53/128")}},
 	}
-	got := otherTailscaleInterfaces("tailmix0", ifaces)
+	got := otherTailscaleInterfaces("tsplex0", ifaces)
 	if want := []string{"tailscale0", "utun4"}; !slices.Equal(got, want) {
 		t.Fatalf("interfaces = %q, want %q", got, want)
 	}

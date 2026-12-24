@@ -83,9 +83,9 @@ func main() {
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	var profiles profileFlag
-	fs := flag.NewFlagSet("tailmixd", flag.ContinueOnError)
+	fs := flag.NewFlagSet("tsplexd", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	statePath := fs.String("state", defaultStatePath(), "path to tailmix daemon state")
+	statePath := fs.String("state", defaultStatePath(), "path to tsplex daemon state")
 	mode := fs.String("mode", "tun", "networking mode: tun or socks")
 	tunName := fs.String("tun-name", defaultTUNName(), "host TUN interface name")
 	socketDir := fs.String("socket-dir", profilesocket.DefaultDir(), "directory for per-profile LocalAPI sockets")
@@ -96,14 +96,15 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	logUpload := fs.Bool("log-upload", false, "opt in to remote per-profile logtail uploads")
 	logUploadURL := fs.String("log-upload-url", "", "replace the remote logtail upload base URL (requires -log-upload)")
 	updateRoot := fs.String("update-root", installedUpdateRoot(os.Args[0]), "root of a direct installation eligible for automatic updates")
-	autoUpdate := fs.Bool("auto-update", true, "automatically install stable tailmix updates")
+	autoUpdate := fs.Bool("auto-update", false, "automatically install stable tsplex updates (tsplex has no update server yet)")
+	importState := fs.String("import-state", "", "copy the networks of a stopped tailmix from its state `directory` into this state path, then exit")
 	showVersion := fs.Bool("version", false, "print version and exit")
 	registerProfileFlags(fs, &profiles)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *showVersion {
-		fmt.Fprintln(stdout, tailmixversion.GetMeta().Format("tailmixd"))
+		fmt.Fprintln(stdout, tailmixversion.GetMeta().Format("tsplexd"))
 		return nil
 	}
 	if *statePath == "" {
@@ -133,6 +134,14 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 	if err := secureStateDir(*statePath); err != nil {
 		return err
+	}
+	if *importState != "" {
+		n, err := importTailmixState(*importState, *statePath)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "imported %d networks\n", n)
+		return nil
 	}
 	store := state.NewJSONStore(*statePath)
 	st, err := store.Load()
@@ -199,9 +208,9 @@ func defaultStatePath() string {
 	}
 	dir, err := os.UserConfigDir()
 	if err != nil || dir == "" {
-		return filepath.Join(".", "tailmix-state.json")
+		return filepath.Join(".", "tsplex-state.json")
 	}
-	return filepath.Join(dir, "tailmix", "state.json")
+	return filepath.Join(dir, "tsplex", "state.json")
 }
 
 func installedUpdateRoot(argv0 string) string {
@@ -227,9 +236,9 @@ func defaultTUNName() string {
 	case "darwin":
 		return "utun"
 	case "windows":
-		return "tailmix"
+		return "tsplex"
 	}
-	return "tailmix0"
+	return "tsplex0"
 }
 
 func parseProfileSpec(raw string) (profileSpec, error) {
@@ -259,7 +268,7 @@ func parseProfileSpec(raw string) (profileSpec, error) {
 		case "auth-key-env", "authkey-env":
 			spec.AuthKeyEnv = value
 		case "hostname":
-			return spec, errors.New("profile field hostname was removed; use tailmix ts -p <profile> set --hostname")
+			return spec, errors.New("profile field hostname was removed; use tsplex ts -p <profile> set --hostname")
 		default:
 			return spec, fmt.Errorf("unknown profile field %q", key)
 		}

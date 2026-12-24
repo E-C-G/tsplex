@@ -118,16 +118,16 @@ func TestApplyUpdateRecordsFailureWithoutRestart(t *testing.T) {
 
 func TestInstalledUpdateRoot(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		if got := installedUpdateRoot(filepath.Join(t.TempDir(), "current", "tailmixd.exe")); got != "" {
+		if got := installedUpdateRoot(filepath.Join(t.TempDir(), "current", "tsplexd.exe")); got != "" {
 			t.Fatalf("installedUpdateRoot = %q, want automatic updates disabled on Windows", got)
 		}
 		return
 	}
-	root := filepath.Join(t.TempDir(), "tailmix")
-	if got := installedUpdateRoot(filepath.Join(root, "current", "tailmixd")); got != root {
+	root := filepath.Join(t.TempDir(), "tsplex")
+	if got := installedUpdateRoot(filepath.Join(root, "current", "tsplexd")); got != root {
 		t.Fatalf("installedUpdateRoot = %q, want %q", got, root)
 	}
-	if got := installedUpdateRoot(filepath.Join(root, "tailmixd")); got != "" {
+	if got := installedUpdateRoot(filepath.Join(root, "tsplexd")); got != "" {
 		t.Fatalf("non-versioned installedUpdateRoot = %q", got)
 	}
 }
@@ -232,7 +232,7 @@ func TestUpdateRestartRollsBackBeforeRetry(t *testing.T) {
 		return wantSecond
 	}
 	t.Cleanup(func() { execProcess = oldExec })
-	err := restart.exec([]string{"tailmixd", "-state=test"}, []string{"A=B"})
+	err := restart.exec([]string{"tsplexd", "-state=test"}, []string{"A=B"})
 	if !errors.Is(err, wantFirst) || updater.rolledBack != restart.oldTarget || calls != 2 {
 		t.Fatalf("exec error = %v, rollback = %q, calls = %d", err, updater.rolledBack, calls)
 	}

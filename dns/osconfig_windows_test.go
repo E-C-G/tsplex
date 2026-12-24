@@ -164,10 +164,10 @@ func TestWindowsDNSRemovesStaleOwnedRulesAtStartup(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, ok := store.rules["{stale}"]; ok {
-		t.Fatal("stale tailmix rule survived startup")
+		t.Fatal("stale tsplex rule survived startup")
 	}
 	if _, ok := store.rules["{official-client}"]; !ok {
-		t.Fatal("startup removed a rule tailmix does not own")
+		t.Fatal("startup removed a rule tsplex does not own")
 	}
 	if len(store.owned) != 0 {
 		t.Fatalf("owned = %v, want none", store.owned)

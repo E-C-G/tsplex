@@ -33,11 +33,11 @@ func (s *JSONStore) Load() (State, error) {
 	}
 	var st State
 	if err := json.Unmarshal(b, &st); err != nil {
-		return State{}, fmt.Errorf("load tailmix state %s: %w", s.path, err)
+		return State{}, fmt.Errorf("load tsplex state %s: %w", s.path, err)
 	}
 	Normalize(&st)
 	if err := validateProfiles(&st); err != nil {
-		return State{}, fmt.Errorf("load tailmix state %s: %w", s.path, err)
+		return State{}, fmt.Errorf("load tsplex state %s: %w", s.path, err)
 	}
 	return st, nil
 }

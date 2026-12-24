@@ -225,7 +225,7 @@ func (c *Client) do(ctx context.Context, method, path string, request, response 
 		}
 		body = &encoded
 	}
-	req, err := http.NewRequestWithContext(ctx, method, "http://tailmix"+path, body)
+	req, err := http.NewRequestWithContext(ctx, method, "http://tsplex"+path, body)
 	if err != nil {
 		return err
 	}
@@ -234,13 +234,13 @@ func (c *Client) do(ctx context.Context, method, path string, request, response 
 	}
 	res, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("connect to tailmix daemon: %w", err)
+		return fmt.Errorf("connect to tsplex daemon: %w", err)
 	}
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		var apiErr Error
 		if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&apiErr); err != nil {
-			return fmt.Errorf("tailmix daemon returned %s", res.Status)
+			return fmt.Errorf("tsplex daemon returned %s", res.Status)
 		}
 		return &apiErr
 	}
@@ -248,7 +248,7 @@ func (c *Client) do(ctx context.Context, method, path string, request, response 
 		return nil
 	}
 	if err := json.NewDecoder(io.LimitReader(res.Body, 8<<20)).Decode(response); err != nil {
-		return fmt.Errorf("decode tailmix daemon response: %w", err)
+		return fmt.Errorf("decode tsplex daemon response: %w", err)
 	}
 	return nil
 }

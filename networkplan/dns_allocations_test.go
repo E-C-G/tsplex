@@ -16,12 +16,12 @@ import (
 // A name outside any MagicDNS suffix is answered only when exactly one profile
 // owns it, either alone or through an active exact DNS route.
 func TestDNSLiveConfigSharedNames(t *testing.T) {
-	st := state.State{SyntheticPool: "100.127.0.0/16", SyntheticPoolV6: "fd6d:6e65:7400::/64"}
+	st := state.State{SyntheticPool: "100.126.0.0/16", SyntheticPoolV6: "fd74:7370:6c78::/64"}
 	if err := EnsureHostIPs(&st); err != nil {
 		t.Fatal(err)
 	}
 	peerV4, peerV6 := netip.MustParseAddr("100.65.0.1"), netip.MustParseAddr("fd7a::1")
-	effectiveV4, effectiveV6 := netip.MustParseAddr("100.127.0.10"), netip.MustParseAddr("fd6d:6e65:7400::10")
+	effectiveV4, effectiveV6 := netip.MustParseAddr("100.126.0.10"), netip.MustParseAddr("fd74:7370:6c78::10")
 	profileStatus := func(id, selfName string) tailmixprofile.Status {
 		return tailmixprofile.Status{
 			ProfileID: id, MagicDNSSuffix: "home.test", SelfNodeID: "self", SelfDNSName: selfName,
