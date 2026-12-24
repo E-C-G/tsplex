@@ -9,6 +9,6 @@ import (
 )
 
 func main() {
-	fmt.Fprintln(os.Stderr, "tailmix-tray is only available on Windows; use the tailmix CLI on this platform")
+	fmt.Fprintln(os.Stderr, "tsplex-tray is only available on Windows; use the tsplex CLI on this platform")
 	os.Exit(1)
 }

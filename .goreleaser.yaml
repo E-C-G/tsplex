@@ -1,15 +1,15 @@
 version: 2
 
-project_name: tailmix
+project_name: tsplex
 
 before:
   hooks:
     - go mod tidy -diff
 
 builds:
-  - id: tailmix
+  - id: tsplex
     main: ./cmd/tailmix
-    binary: tailmix
+    binary: tsplex
     env: [CGO_ENABLED=0]
     goos: [linux, darwin]
     goarch: [amd64, arm64]
@@ -18,9 +18,9 @@ builds:
       - -X github.com/maisem/tailmix/version.shortStamp={{ .Tag }}
       - -X github.com/maisem/tailmix/version.longStamp={{ .Tag }}
       - -X github.com/maisem/tailmix/version.gitCommitStamp={{ .FullCommit }}
-  - id: tailmixd
+  - id: tsplexd
     main: ./cmd/tailmixd
-    binary: tailmixd
+    binary: tsplexd
     env: [CGO_ENABLED=0]
     goos: [linux, darwin]
     goarch: [amd64, arm64]
@@ -31,15 +31,15 @@ builds:
       - -X github.com/maisem/tailmix/version.gitCommitStamp={{ .FullCommit }}
 
 archives:
-  - ids: [tailmix, tailmixd]
-    name_template: "tailmix_{{ .Os }}_{{ .Arch }}"
+  - ids: [tsplex, tsplexd]
+    name_template: "tsplex_{{ .Os }}_{{ .Arch }}"
     files:
       - LICENSE
       - README.md
       - src: systemd/tailmixd.service.in
-        dst: service/tailmixd.service.in
+        dst: service/tsplexd.service.in
       - src: launchd/io.github.maisem.tailmixd.plist.in
-        dst: service/io.github.maisem.tailmixd.plist.in
+        dst: service/io.github.e-c-g.tsplexd.plist.in
 
 checksum:
   name_template: checksums.txt
@@ -49,11 +49,5 @@ changelog:
 
 release:
   prerelease: auto
-  # Only v0.1.25 becomes GitHub's "latest" release. Installs on v0.1.24 and
-  # older update to whatever GitHub calls latest, all at once; v0.1.25 is
-  # the first release that instead asks tailmix.net/api/update. Keeping
-  # later releases off "latest" makes old installs stop at v0.1.25 and then
-  # follow the rollout. Replace with "true" once no old installs remain.
-  make_latest: '{{ if eq .Tag "v0.1.25" }}true{{ else }}false{{ end }}'
   extra_files:
     - glob: ./scripts/install.sh

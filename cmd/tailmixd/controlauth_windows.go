@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	mutationDeniedMessage       = "tailmix management commands require an Administrator account"
-	operatorChangeDeniedMessage = "changing tailmix operators requires an Administrator account"
+	mutationDeniedMessage       = "tsplex management commands require an Administrator account"
+	operatorChangeDeniedMessage = "changing tsplex operators requires an Administrator account"
 )
 
 // controlPeerCredsAvailable is true on Windows: tailmix named pipes expose

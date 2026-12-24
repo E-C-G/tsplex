@@ -357,7 +357,7 @@ type daemonDownBackend struct {
 }
 
 func (b *daemonDownBackend) AddProfile(context.Context, AddProfileRequest) (Profile, error) {
-	return Profile{}, NewError("daemon_down", "tailmix is down")
+	return Profile{}, NewError("daemon_down", "tsplex is down")
 }
 
 func TestHandlerMapsConflictsToHTTPConflict(t *testing.T) {

@@ -288,7 +288,7 @@ func TestDaemonDownRejectsProfileMutations(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			err := test.run()
 			var apiErr *controlapi.Error
-			if !errors.As(err, &apiErr) || apiErr.Code != "daemon_down" || apiErr.Message != "tailmix is down; run \"tailmix up\" first" {
+			if !errors.As(err, &apiErr) || apiErr.Code != "daemon_down" || apiErr.Message != "tsplex is down; run \"tsplex up\" first" {
 				t.Fatalf("error = %#v", err)
 			}
 		})

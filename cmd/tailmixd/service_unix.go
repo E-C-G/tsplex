@@ -24,3 +24,7 @@ func checkPlatformPrivileges() error { return nil }
 // secureStateDir is a no-op on Unix, where state files are created with
 // owner-only permissions.
 func secureStateDir(string) error { return nil }
+
+// checkImportSource is a no-op on Unix, where reading another account's state
+// already takes the privileges to do so.
+func checkImportSource(string) error { return nil }

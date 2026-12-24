@@ -16,8 +16,8 @@ const platformGOOS = "darwin"
 
 const (
 	defaultResolverDir        = "/etc/resolver"
-	tailmixSearchResolverFile = "search.tailmix"
-	tailmixResolverFileHeader = "# This file is managed by tailmix.\n"
+	tailmixSearchResolverFile = "search.tsplex"
+	tailmixResolverFileHeader = "# This file is managed by tsplex.\n"
 )
 
 // splitDNSConfigurator makes Manager compile MagicDNS as native split DNS.

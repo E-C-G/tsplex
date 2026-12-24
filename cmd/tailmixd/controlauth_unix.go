@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	mutationDeniedMessage       = "tailmix management commands require root or an operator"
-	operatorChangeDeniedMessage = "changing tailmix operators requires root"
+	mutationDeniedMessage       = "tsplex management commands require root or an operator"
+	operatorChangeDeniedMessage = "changing tsplex operators requires root"
 )
 
 func controlPeerCredsAvailable() bool { return safesocket.PlatformUsesPeerCreds() }

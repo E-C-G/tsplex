@@ -56,7 +56,7 @@ func answer(res result, expected string) error {
 }
 
 func digArgs(tcp bool) []string {
-	args := []string{"dig", "@100.127.0.53", "service.corp.test", "A", "+time=6", "+tries=1", "+nocookie"}
+	args := []string{"dig", "@100.126.0.53", "service.corp.test", "A", "+time=6", "+tries=1", "+nocookie"}
 	if tcp {
 		args = append(args, "+tcp")
 	}
@@ -84,8 +84,8 @@ func (r *rig) tests() {
 	require(sameIPs(r.peerIPs, peer.TailscaleIPs), "actual peer status")
 	state := decode[savedState](r.e("client", "cat", "/private/state.json"))
 	nat, err := netip.ParseAddr(state.NatIP)
-	require(err == nil && state.SyntheticPool == "100.127.0.0/16" &&
-		netip.MustParsePrefix("100.127.0.0/16").Contains(nat) && state.DNSIP == "100.127.0.53",
+	require(err == nil && state.SyntheticPool == "100.126.0.0/16" &&
+		netip.MustParsePrefix("100.126.0.0/16").Contains(nat) && state.DNSIP == "100.126.0.53",
 		"default synthetic root/NAT/DNS")
 	peerEffective := map[int]string{}
 	for i, ips := range [][]string{canonical, peer.TailscaleIPs} {
@@ -136,7 +136,7 @@ func (r *rig) tests() {
 	// plus the peer's canonical addresses, which tailmix does not route. The
 	// effective IPs were shown reachable above.
 	for family, typ := range map[int]string{4: "A", 6: "AAAA"} {
-		res := r.e("client", "dig", "@100.127.0.53", "node.corp.test", typ, "+short", "+time=6", "+tries=1")
+		res := r.e("client", "dig", "@100.126.0.53", "node.corp.test", typ, "+short", "+time=6", "+tries=1")
 		require(cnameAnswerAddrs(res.stdout) == peerEffective[family], "CNAME answer uses the effective IP")
 	}
 	r.announce("bounded resolver outage and recovery")

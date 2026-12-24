@@ -14,6 +14,6 @@ import (
 func requirePipePrivileges(t *testing.T) {
 	t.Helper()
 	if !windows.GetCurrentProcessToken().IsElevated() {
-		t.Skip("listening on tailmix named pipes requires an elevated process")
+		t.Skip("listening on tsplex named pipes requires an elevated process")
 	}
 }

@@ -31,7 +31,7 @@ func (r *updateRestart) Error() string { return "restart into installed update" 
 var execProcess = syscall.Exec
 
 func (r *updateRestart) exec(argv, env []string) error {
-	path := filepath.Join(r.root, "current", "tailmixd")
+	path := filepath.Join(r.root, "current", "tsplexd")
 	args := append([]string{path}, argv[1:]...)
 	if err := execProcess(path, args, env); err == nil {
 		return nil

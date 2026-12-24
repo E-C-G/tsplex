@@ -19,7 +19,7 @@ import (
 )
 
 func main() {
-	socketDir := flag.String("socket-dir", profilesocket.DefaultDir(), "directory for the tailmix daemon socket")
+	socketDir := flag.String("socket-dir", profilesocket.DefaultDir(), "directory for the tsplex daemon socket")
 	flag.Parse()
 
 	setupLogging()
@@ -40,7 +40,7 @@ func setupLogging() {
 	if err != nil {
 		return
 	}
-	dir = filepath.Join(dir, "tailmix")
+	dir = filepath.Join(dir, "tsplex")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return
 	}
@@ -57,7 +57,7 @@ func setupLogging() {
 
 // singleInstance keeps one tray per user session.
 func singleInstance() (func(), bool) {
-	name, _ := windows.UTF16PtrFromString(`Local\tailmix-tray`)
+	name, _ := windows.UTF16PtrFromString(`Local\tsplex-tray`)
 	handle, err := windows.CreateMutex(nil, false, name)
 	if errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
 		if handle != 0 {

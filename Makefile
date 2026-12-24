@@ -9,7 +9,7 @@ INSTALL ?= install
 SED ?= sed
 SYSTEMCTL ?= systemctl
 SYSTEMD_UNIT_DIR ?= $(PREFIX)/lib/systemd/system
-SYSTEMD_UNIT ?= tailmixd.service
+SYSTEMD_UNIT ?= tsplexd.service
 
 .PHONY: check check-linux-network clean-linux-network check-ci ci install install-systemd install-test licenses licenses-check release-check windows-dist
 
@@ -30,7 +30,7 @@ check-ci:
 
 check-linux-network:
 	$(GO) test ./cmd/linux-network-e2e
-	@set -eu; bin="$$(mktemp "$${TMPDIR:-/tmp}/tailmix-linux-network.XXXXXX")"; \
+	@set -eu; bin="$$(mktemp "$${TMPDIR:-/tmp}/tsplex-linux-network.XXXXXX")"; \
 	trap 'rm -f "$$bin"' EXIT HUP INT TERM; \
 	CGO_ENABLED=0 $(GO) build -o "$$bin" ./cmd/linux-network-e2e; \
 	GO="$(GO)" "$$bin" $(LINUX_NETWORK_ARGS)
@@ -44,7 +44,9 @@ install-test:
 install:
 	@set -e; \
 	version_ldflags="$$($(GO) run ./cmd/mkversion)"; \
-	GOBIN="$(DESTDIR)$(BINDIR)" $(GO) install -ldflags "$$version_ldflags" ./cmd/tailmix ./cmd/tailmixd
+	$(INSTALL) -d -m 0755 "$(DESTDIR)$(BINDIR)"; \
+	$(GO) build -ldflags "$$version_ldflags" -o "$(DESTDIR)$(BINDIR)/tsplex" ./cmd/tailmix; \
+	$(GO) build -ldflags "$$version_ldflags" -o "$(DESTDIR)$(BINDIR)/tsplexd" ./cmd/tailmixd
 
 install-systemd: install
 	$(INSTALL) -d -m 0755 "$(DESTDIR)$(SYSTEMD_UNIT_DIR)"

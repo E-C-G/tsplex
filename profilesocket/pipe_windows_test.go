@@ -14,7 +14,7 @@ import (
 )
 
 func testPipePath(t *testing.T) string {
-	return fmt.Sprintf(`\\.\pipe\tailmix-test-%d-%s`, os.Getpid(), strings.ReplaceAll(t.Name(), "/", "-"))
+	return fmt.Sprintf(`\\.\pipe\tsplex-test-%d-%s`, os.Getpid(), strings.ReplaceAll(t.Name(), "/", "-"))
 }
 
 // TestDialRefusesPipeOwnedByOrdinaryUser plays a local user who created a
@@ -66,7 +66,7 @@ func TestDialRefusesPipeOwnedByOrdinaryUser(t *testing.T) {
 // Administrators, which only an elevated token may assign.
 func TestListenDialRoundTrip(t *testing.T) {
 	if !windows.GetCurrentProcessToken().IsElevated() {
-		t.Skip("creating tailmix pipes requires an elevated process")
+		t.Skip("creating tsplex pipes requires an elevated process")
 	}
 	path := testPipePath(t)
 	listener, err := Listen(path)
@@ -121,7 +121,7 @@ func TestListenDialRoundTrip(t *testing.T) {
 // alongside a pipe someone else created first.
 func TestListenRejectsExistingPipe(t *testing.T) {
 	if !windows.GetCurrentProcessToken().IsElevated() {
-		t.Skip("creating tailmix pipes requires an elevated process")
+		t.Skip("creating tsplex pipes requires an elevated process")
 	}
 	path := testPipePath(t)
 	first, err := winio.ListenPipe(path, nil)

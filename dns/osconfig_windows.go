@@ -37,7 +37,7 @@ const (
 	// separate from the official client's "SOFTWARE\Tailscale IPN" key:
 	// Tailscale's own Windows DNS manager deletes every rule listed there at
 	// startup, so sharing it would make the two clients erase each other.
-	tailmixRegKey    = `SOFTWARE\tailmix`
+	tailmixRegKey    = `SOFTWARE\tsplex`
 	ownedRulesValue  = `NRPTRuleIDs`
 	nrptMaxDomains   = 50 // NRPT rejects rules with more domains than this
 	nrptOverrideDNS  = 0x8
@@ -100,7 +100,7 @@ func newWindowsConfigurator(logf logger.Logf, store nrptStore, iface interfaceDN
 	// left behind before installing anything new.
 	c.ruleIDs = store.ownedRuleIDs()
 	if err := c.writeRulesLocked(nil, nil); err != nil {
-		return nil, fmt.Errorf("remove stale tailmix NRPT rules: %w", err)
+		return nil, fmt.Errorf("remove stale tsplex NRPT rules: %w", err)
 	}
 	return c, nil
 }
@@ -138,7 +138,7 @@ func (c *windowsConfigurator) SetDNS(cfg tailscaledns.OSConfig) error {
 		return err
 	}
 	if err := c.iface.setDNS(adapterServer, search); err != nil {
-		return fmt.Errorf("set tailmix adapter DNS: %w", err)
+		return fmt.Errorf("set tsplex adapter DNS: %w", err)
 	}
 	c.iface.flushCaches()
 	return nil
@@ -200,7 +200,7 @@ func (c *windowsConfigurator) writeRulesLocked(servers []netip.Addr, domains []s
 	}
 	c.ruleIDs = c.ruleIDs[:ruleCount]
 	if err := c.store.setOwnedRuleIDs(c.ruleIDs); err != nil {
-		return fmt.Errorf("record tailmix NRPT rule IDs: %w", err)
+		return fmt.Errorf("record tsplex NRPT rule IDs: %w", err)
 	}
 	for i, id := range c.ruleIDs {
 		end := min((i+1)*nrptMaxDomains, len(domains))

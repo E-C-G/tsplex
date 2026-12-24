@@ -66,7 +66,7 @@ func (s *windowsProfileLocalAPIServer) serveHTTP(w http.ResponseWriter, r *http.
 			http.NotFound(w, r)
 			return
 		}
-		io.WriteString(w, "This is a tailmix profile LocalAPI.\n")
+		io.WriteString(w, "This is a tsplex profile LocalAPI.\n")
 		return
 	}
 	creds, ok := r.Context().Value(peerCredsContextKey{}).(operator.Creds)

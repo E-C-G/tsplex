@@ -96,7 +96,7 @@ func tailscaleConflictWarnings(own string, list func() ([]interfaceAddrs, error)
 	var warnings []string
 	for _, name := range otherTailscaleInterfaces(own, ifaces) {
 		warnings = append(warnings, fmt.Sprintf(
-			"another Tailscale client is connected on %s; it conflicts with tailmix's routes and DNS. Disconnect it (tailscale down, or quit the Tailscale app).", name))
+			"another Tailscale client is connected on %s; it conflicts with tsplex's routes and DNS. Disconnect it (tailscale down, or quit the Tailscale app).", name))
 	}
 	return warnings
 }

@@ -33,7 +33,7 @@ var systemMulticastRoutes = []windowsInstalledRoute{
 }
 
 func (f *fakeWindowsSystem) host() *windowsHost {
-	h := &windowsHost{name: "tailmix", logf: func(string, ...any) {}}
+	h := &windowsHost{name: "tsplex", logf: func(string, ...any) {}}
 	h.ops = windowsOps{
 		addAddr: func(p netip.Prefix) error {
 			f.calls = append(f.calls, "addAddr "+p.String())
@@ -218,9 +218,14 @@ func TestWindowsConfigureRejectsRouteFalseSuccess(t *testing.T) {
 	}
 }
 
-func TestWindowsAdapterGUIDDiffersFromTailscale(t *testing.T) {
-	if got := tailmixAdapterGUID.String(); strings.EqualFold(got, "{37217669-42da-4657-a55b-0d995d328250}") {
-		t.Fatal("tailmix adapter GUID collides with the official Tailscale adapter")
+func TestWindowsAdapterGUIDIsUnique(t *testing.T) {
+	for other, guid := range map[string]string{
+		"official Tailscale": "{37217669-42da-4657-a55b-0d995d328250}",
+		"tailmix":            "{6d2bd7a3-4f41-4c55-9a2f-74a1c3e0b6d1}",
+	} {
+		if strings.EqualFold(tailmixAdapterGUID.String(), guid) {
+			t.Errorf("tsplex adapter GUID collides with the %s adapter", other)
+		}
 	}
 }
 

@@ -99,7 +99,7 @@ func Dial(ctx context.Context, path string) (net.Conn, error) {
 	}
 	if err := verifyPipeOwner(conn); err != nil {
 		conn.Close()
-		return nil, fmt.Errorf("refusing tailmix pipe %s: %w", path, err)
+		return nil, fmt.Errorf("refusing tsplex pipe %s: %w", path, err)
 	}
 	return conn, nil
 }

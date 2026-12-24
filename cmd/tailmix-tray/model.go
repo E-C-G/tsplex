@@ -69,8 +69,8 @@ func buildModel(status controlapi.Status, err error) trayModel {
 	if err != nil {
 		return trayModel{
 			Icon:     iconOffline,
-			Tooltip:  "tailmix: service not running",
-			Headline: "tailmix service is not running",
+			Tooltip:  "tsplex: service not running",
+			Headline: "tsplex service is not running",
 		}
 	}
 	m := trayModel{Reachable: true, Up: status.State == "up"}
@@ -119,7 +119,7 @@ func buildModel(status controlapi.Status, err error) trayModel {
 		m.Icon = iconUp
 		m.Headline = fmt.Sprintf("Connected to %d %s", running, plural(running, "tailnet", "tailnets"))
 	}
-	m.Tooltip = "tailmix: " + m.Headline
+	m.Tooltip = "tsplex: " + m.Headline
 	if m.Up && m.Exit.Selected != "" {
 		m.Tooltip += "\nExit node: " + m.Exit.Selected
 	}

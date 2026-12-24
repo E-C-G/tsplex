@@ -21,9 +21,10 @@ import (
 
 const (
 	// DefaultSyntheticPool is the default IPv4 pool for effective addresses.
-	DefaultSyntheticPool = "100.127.0.0/16"
+	// It differs from tailmix's 100.127.0.0/16 so both can run side by side.
+	DefaultSyntheticPool = "100.126.0.0/16"
 	// DefaultSyntheticPoolV6 is the default IPv6 pool for effective addresses.
-	DefaultSyntheticPoolV6 = "fd6d:6e65:7400::/56"
+	DefaultSyntheticPoolV6 = "fd74:7370:6c78::/56"
 )
 
 func ConfigureSyntheticPools(st *state.State, ipv4Override, ipv6Override string) error {
@@ -586,7 +587,7 @@ func configRoutes(st state.State, statuses []tailmixprofile.Status, table packet
 	}
 	for _, entry := range policy.Exact {
 		if RouteOverlapsReserved(st, entry.Prefix) {
-			return packetmap.Table{}, hosttun.Config{}, fmt.Errorf("bound route %v overlaps a tailmix reserved range", entry.Prefix)
+			return packetmap.Table{}, hosttun.Config{}, fmt.Errorf("bound route %v overlaps a tsplex reserved range", entry.Prefix)
 		}
 		table.ExactRoutes.Insert(entry.Prefix, packetmap.SubnetRoute{ProfileID: entry.ProfileID, Active: entry.Active})
 		if entry.Active {

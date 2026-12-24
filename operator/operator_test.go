@@ -40,7 +40,7 @@ func TestParseResolvesNames(t *testing.T) {
 }
 
 func TestParseRejectsUnknown(t *testing.T) {
-	for _, spec := range []string{"tailmix-no-such-user", "group:tailmix-no-such-group", "uid:-1", "pid:1", "uid:"} {
+	for _, spec := range []string{"tsplex-no-such-user", "group:tsplex-no-such-group", "uid:-1", "pid:1", "uid:"} {
 		if _, err := Parse([]string{spec}); err == nil {
 			t.Errorf("Parse(%q) succeeded, want error", spec)
 		}
