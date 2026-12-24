@@ -182,7 +182,7 @@ func TestApplyInstallsNothingUnlessServerNamesAnotherRelease(t *testing.T) {
 			if updated || downloads != 0 {
 				t.Fatalf("updated = %v, downloads = %d", updated, downloads)
 			}
-			if target, _ := os.Readlink(filepath.Join(root, "current")); target != "versions/v1.0.0" {
+			if target, _ := os.Readlink(filepath.Join(root, "current")); filepath.ToSlash(target) != "versions/v1.0.0" {
 				t.Fatalf("current = %q", target)
 			}
 		})
