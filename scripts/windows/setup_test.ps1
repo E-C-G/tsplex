@@ -25,6 +25,7 @@ function Assert([string]$What, [bool]$Condition) {
 
 function Invoke-Setup {
     $time = Measure-Command { $script:process = Start-Process $Setup -ArgumentList '/S' -Wait -PassThru }
+    if ($script:process.ExitCode -ne 0) { Get-Content "$installDir\install.log" -ErrorAction Continue }
     Assert "the installer succeeds, in $([int]$time.TotalSeconds) seconds" ($script:process.ExitCode -eq 0)
 }
 
@@ -44,7 +45,11 @@ Invoke-Setup
 $names = @((& $cli profiles list --json | ConvertFrom-Json).profiles | ForEach-Object { $_.name })
 Assert 'the network is kept by an upgrade' ($names -contains 'kept')
 
+# As from Windows Settings, without PowerShell 7's own module path.
+$modulePath = $env:PSModulePath
+$env:PSModulePath = $null
 & cmd.exe /c $entry.QuietUninstallString
+$env:PSModulePath = $modulePath
 Assert 'the uninstaller succeeds' ($LASTEXITCODE -eq 0)
 Assert 'the service is gone' (-not (Get-Service tsplexd -ErrorAction SilentlyContinue))
 Assert 'the files are gone' (-not (Test-Path $installDir))

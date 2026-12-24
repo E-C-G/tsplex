@@ -66,6 +66,7 @@ $script:restartServiceOnFailure = $false
 $script:restoreTailmixOnFailure = $false
 $script:imported = $false
 trap {
+    Write-Host "Error: $_"
     if ($script:restoreTailmixOnFailure) {
         Write-Host 'Import failed; giving the networks back to tailmix.'
         Stop-Service -Name $serviceName -Force -ErrorAction SilentlyContinue
@@ -80,8 +81,13 @@ trap {
         Write-Host 'Install failed; starting the previous tsplexd again.'
         Start-Service -Name $serviceName -ErrorAction SilentlyContinue
     }
+    try { Stop-Transcript | Out-Null } catch { }
     break
 }
+
+# A silent installation shows nothing, so keep a log.
+New-Item -ItemType Directory -Force -Path $installDir | Out-Null
+Start-Transcript -Path (Join-Path $installDir 'install.log') | Out-Null
 
 Write-Host 'Stopping running tsplex components...'
 $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
@@ -96,7 +102,6 @@ Get-Process -Name 'tsplex-tray' -ErrorAction SilentlyContinue | Stop-Process -Fo
 Get-Process -Name 'tsplex-tray', 'tsplexd' -ErrorAction SilentlyContinue | Wait-Process -Timeout 30 -ErrorAction SilentlyContinue
 
 Write-Host "Installing to $installDir..."
-New-Item -ItemType Directory -Force -Path $installDir | Out-Null
 foreach ($file in $files + @('install.ps1', 'uninstall.ps1', 'README.md', 'LICENSE.txt', 'wintun-LICENSE.txt', 'THIRD-PARTY-LICENSES.md')) {
     $path = Join-Path $source $file
     if (-not (Test-Path $path)) { continue }
@@ -204,3 +209,4 @@ if ($ImportTailmix) {
 }
 Write-Host 'Add a tailnet from the tray icon (Add tailnet...), or from a new terminal:'
 Write-Host '    tsplex ts login'
+Stop-Transcript | Out-Null

@@ -1,5 +1,5 @@
 ; The Windows installer: a wizard around install.ps1, which does the work.
-; dist.sh builds it with makensis on any system.
+; setup.ps1 builds it.
 ;
 ; Defines: VERSION (v1.2.3), VERSION4 (1.2.3.0), ARCH (amd64 or arm64),
 ; STAGE (folder with the files to install), OUTPUT.
@@ -78,6 +78,9 @@ Section "-install"
   ${If} ${SectionIsSelected} ${SecImport}
     StrCpy $0 "$0 -ImportTailmix"
   ${EndIf}
+  ; PowerShell 7, when it starts this program, leaves a module path that
+  ; Windows PowerShell can't use. Without one, it uses its own.
+  System::Call 'kernel32::SetEnvironmentVariable(t "PSModulePath", p 0)'
   ; Sysnative is the 64-bit System32, seen from this 32-bit program.
   nsExec::ExecToLog '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\files\install.ps1"$0'
   Pop $1
